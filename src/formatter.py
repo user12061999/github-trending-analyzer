@@ -162,9 +162,11 @@ def format_repo_card(analysis: RepoAnalysis, index: int, total: int, width: int 
 
     # Use Cases
     if analysis.use_cases:
-        lines.append(f"{CYAN}│{RESET} {BOLD}{CYAN}🚀 KỊCH BẢN ỨNG DỤNG:{RESET}")
-        for uc in analysis.use_cases[:2]:
-            uc_lines = _wrap_text(f"✔ {uc}", inner_width, indent=3)
+        lines.append(f"{CYAN}│{RESET} {BOLD}{CYAN}🚀 KỊCH BẢN ỨNG DỤNG THỰC TẾ:{RESET}")
+        valid_ucs = [uc for uc in analysis.use_cases if not uc.startswith("```") and not uc.startswith("Trích tài liệu — Quickstart")]
+        for uc in valid_ucs[:3]:
+            prefix = "" if any(uc.startswith(x) for x in ["🏢", "💻", "🔗"]) else "✔ "
+            uc_lines = _wrap_text(f"{prefix}{uc}", inner_width, indent=3)
             for ucl in uc_lines:
                 lines.append(f"{CYAN}│{RESET}{ucl}")
 
@@ -282,9 +284,10 @@ def generate_markdown_report(analyses: List[RepoAnalysis], timeframe: str = "dai
             md.append("")
 
         if a.use_cases:
-            md.append("#### 🚀 Bối cảnh ứng dụng thực tế")
+            md.append("#### 🚀 Kịch bản ứng dụng thực tế")
             for uc in a.use_cases:
-                md.append(f"- {uc}")
+                if not uc.startswith("```") and not uc.startswith("Trích tài liệu — Quickstart"):
+                    md.append(f"- {uc}")
             md.append("")
 
         if a.why_trending or a.quick_verdict:

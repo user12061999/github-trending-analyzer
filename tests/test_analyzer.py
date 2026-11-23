@@ -275,5 +275,58 @@ class TestAnalyzerEngine(unittest.TestCase):
 
 
 
+    def test_extract_features_from_markdown_table_and_subheadings(self):
+        readme_table = """# Project
+## Features
+| Feature | Description |
+|---|---|
+| Native Backend | Direct integration with actual software backends without UI lag |
+| JSON Output | Built-in structured JSON output for seamless agent consumption |
+"""
+        feats = extract_features_from_markdown(readme_table)
+        self.assertTrue(len(feats) >= 2)
+        self.assertTrue(any("Native Backend" in f or "Direct integration" in f for f in feats))
+
+    def test_synthesize_rich_features_and_use_cases(self):
+        from src.analyzer import (
+            synthesize_rich_features,
+            synthesize_real_world_impact,
+            synthesize_practical_use_cases,
+        )
+        # Test compound description clauses
+        desc = "A specialized AI red-team bundle - 80 automated skills, 15 slash commands, plus enterprise cloud IAM escalation matrices."
+        rich_feats = synthesize_rich_features(
+            repo_name="org/security-tool",
+            category="Security & Privacy",
+            description=desc,
+            language="Python",
+            readme_text="## How it works\nAudits cloud vulnerabilities.",
+        )
+        self.assertTrue(len(rich_feats) >= 2)
+        self.assertTrue(any("80 automated skills" in f or "kỹ năng" in f for f in rich_feats))
+
+        # Test practical use cases
+        use_cases = synthesize_practical_use_cases(
+            repo_name="org/security-tool",
+            category="Security & Privacy",
+            description=desc,
+            language="Python",
+        )
+        self.assertEqual(len(use_cases), 3)
+        self.assertTrue(any("🏢" in uc for uc in use_cases))
+        self.assertTrue(any("💻" in uc for uc in use_cases))
+        self.assertTrue(any("🔗" in uc for uc in use_cases))
+
+        # Test real world impact
+        impact = synthesize_real_world_impact(
+            repo_name="org/security-tool",
+            category="Security & Privacy",
+            description=desc,
+            language="Python",
+        )
+        self.assertIn("Vấn đề giải quyết", impact)
+        self.assertIn("bảo mật", impact.lower())
+
+
 if __name__ == "__main__":
     unittest.main()

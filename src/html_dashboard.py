@@ -717,6 +717,55 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             color: var(--text-muted);
             margin-bottom: 12px;
         }}
+        .impact-box {{
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            background: rgba(35, 134, 54, 0.08);
+            border: 1px solid rgba(46, 160, 67, 0.35);
+            border-left: 3px solid var(--accent-green);
+            border-radius: 6px;
+            padding: 8px 12px;
+            margin-bottom: 12px;
+            font-size: 0.86rem;
+            line-height: 1.5;
+            color: var(--text-normal);
+        }}
+        .impact-icon {{
+            font-size: 1.05rem;
+            flex-shrink: 0;
+            margin-top: 1px;
+        }}
+        .impact-content {{
+            flex: 1;
+        }}
+        .use-cases-box {{
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+            background: rgba(22, 27, 34, 0.6);
+            border: 1px solid var(--border);
+            border-left: 3px solid var(--accent-blue);
+            border-radius: 6px;
+            padding: 9px 12px;
+            margin-bottom: 12px;
+        }}
+        .use-case-item {{
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            font-size: 0.84rem;
+            line-height: 1.45;
+            color: var(--text-normal);
+        }}
+        .use-case-icon {{
+            flex-shrink: 0;
+            font-size: 0.95rem;
+            margin-top: 1px;
+        }}
+        .use-case-text {{
+            flex: 1;
+        }}
         .card-footer {{
             border-top: 1px solid var(--border);
             padding-top: 14px;
@@ -2937,6 +2986,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 suitableMajorTitle: "🎓 PHÙ HỢP CHUYÊN NGÀNH",
                 targetRolesTitle: "👤 VỊ TRÍ CÔNG VIỆC",
                 realWorldImpactTitle: "💥 BÀI TOÁN THỰC TẾ GIẢI QUYẾT",
+                useCasesTitle: "🚀 KỊCH BẢN ỨNG DỤNG THỰC TẾ",
                 starGrowthTitle: "📈 TĂNG TRƯỞNG STARS",
                 starGrowthLabels: {{ daily: "Hôm nay", weekly: "7 ngày", monthly: "30 ngày" }},
                 starGrowthNoData: "Chưa có dữ liệu",
@@ -3187,6 +3237,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 suitableMajorTitle: "🎓 SUITABLE MAJORS",
                 targetRolesTitle: "👤 TARGET ROLES",
                 realWorldImpactTitle: "💥 REAL-WORLD PROBLEM SOLVED",
+                useCasesTitle: "🚀 PRACTICAL USE CASES",
                 starGrowthTitle: "📈 STAR GROWTH",
                 starGrowthLabels: {{ daily: "Today", weekly: "7 days", monthly: "30 days" }},
                 starGrowthNoData: "No data available",
@@ -3702,6 +3753,17 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 const displayRoles = getRoleField(raw, 'target_roles', currentLang);
                 const displayImpact = getRoleField(raw, 'real_world_impact', currentLang);
 
+                const rawUseCases = (currentLang === 'en' && raw.use_cases_en && raw.use_cases_en.length) ? raw.use_cases_en : (raw.use_cases || []);
+                const validUseCases = rawUseCases.filter(uc => typeof uc === 'string' && uc.trim().length > 10 && !uc.startsWith('```') && !uc.startsWith('Trích tài liệu — Quickstart'));
+                const useCasesHtml = validUseCases.map((uc, ucIdx) => {{
+                    let icon = '✔';
+                    if (uc.includes('🏢') || ucIdx === 0) icon = '🏢';
+                    else if (uc.includes('💻') || ucIdx === 1) icon = '💻';
+                    else if (uc.includes('🔗') || ucIdx === 2) icon = '🔗';
+                    const cleanText = uc.replace(/^[🏢💻🔗✔\s*•\-]+/, '').trim();
+                    return `<div class="use-case-item"><span class="use-case-icon">${{icon}}</span><span class="use-case-text">${{escapeText(cleanText)}}</span></div>`;
+                }}).join('');
+
                 card.innerHTML = `
                     <div>
                         <div class="card-header">
@@ -3868,7 +3930,17 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
 
                         ${{displayImpact ? `
                             <div class="section-title">${{t.realWorldImpactTitle}}</div>
-                            <div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 12px; border-left: 2px solid var(--accent-green); padding-left: 8px;">${{escapeText(displayImpact)}}</div>
+                            <div class="impact-box">
+                                <span class="impact-icon">🎯</span>
+                                <div class="impact-content">${{escapeText(displayImpact)}}</div>
+                            </div>
+                        ` : ''}}
+
+                        ${{useCasesHtml ? `
+                            <div class="section-title">${{t.useCasesTitle}}</div>
+                            <div class="use-cases-box">
+                                ${{useCasesHtml}}
+                            </div>
                         ` : ''}}
                     </div>
 
@@ -5501,6 +5573,23 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                                     </div>
                                 ` : ''}}
 
+                                ${{ (() => {{
+                                    const rawCmpUseCases = (currentLang === 'en' && r.use_cases_en && r.use_cases_en.length) ? r.use_cases_en : (r.use_cases || []);
+                                    const validCmpUseCases = rawCmpUseCases.filter(uc => typeof uc === 'string' && uc.trim().length > 10 && !uc.startsWith('```') && !uc.startsWith('Trích tài liệu — Quickstart'));
+                                    return validCmpUseCases.length ? `
+                                        <div>
+                                            <div class="comparison-section-title">${{t.useCasesTitle}}</div>
+                                            <div class="comparison-section-content" style="font-size:0.78rem; display:flex; flex-direction:column; gap:4px;">
+                                                ${{validCmpUseCases.map((uc, ucIdx) => {{
+                                                    let icon = ucIdx === 0 ? '🏢' : (ucIdx === 1 ? '💻' : '🔗');
+                                                    const cleanText = uc.replace(/^[🏢💻🔗✔\s*•\-]+/, '').trim();
+                                                    return `<div>${{icon}} ${{escapeText(cleanText)}}</div>`;
+                                                }}).join('')}}
+                                            </div>
+                                        </div>
+                                    ` : '';
+                                }})()}}
+
                                 ${{ r.commercial_alternative ? `
                                     <div>
                                         <div class="comparison-section-title">${{t.lblAltText}}</div>
@@ -5612,7 +5701,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 {{ id: 'community_pulse', label: t.modalTabs.community_pulse, pulse: raw.community_pulse }},
                 {{ id: 'how_it_works', label: t.modalTabs.how_it_works, items: raw.how_it_works || [] }},
                 {{ id: 'comparisons', label: t.modalTabs.comparisons, items: raw.comparisons || [] }},
-                {{ id: 'practical_examples', label: t.modalTabs.practical_examples, items: raw.practical_examples || [], quickRun: raw.quick_run }},
+                {{ id: 'practical_examples', label: t.modalTabs.practical_examples, items: raw.practical_examples || [], quickRun: raw.quick_run, useCases: (currentLang === 'en' && raw.use_cases_en && raw.use_cases_en.length) ? raw.use_cases_en : (raw.use_cases || []) }},
                 {{ id: 'limitations', label: t.modalTabs.limitations, items: raw.limitations || [] }},
                 {{ id: 'adoption_notes', label: t.modalTabs.adoption_notes, items: raw.adoption_notes || [] }},
                 {{ id: 'sources', label: t.modalTabs.sources, sources: raw.data_sources || [], evidence: raw.evidence || [] }},
@@ -5953,6 +6042,24 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     }}
                 }} else {{
                     let hasContent = false;
+                    if (td.useCases && td.useCases.length) {{
+                        const validUC = td.useCases.filter(uc => typeof uc === 'string' && uc.trim().length > 10 && !uc.startsWith('```') && !uc.startsWith('Trích tài liệu — Quickstart'));
+                        if (validUC.length) {{
+                            hasContent = true;
+                            const ucBox = document.createElement('div');
+                            ucBox.className = 'evidence-card';
+                            const ucListHtml = validUC.map((uc, ucIdx) => {{
+                                let icon = '✔';
+                                if (uc.includes('🏢') || ucIdx === 0) icon = '🏢';
+                                else if (uc.includes('💻') || ucIdx === 1) icon = '💻';
+                                else if (uc.includes('🔗') || ucIdx === 2) icon = '🔗';
+                                const cleanText = uc.replace(/^[🏢💻🔗✔\s*•\-]+/, '').trim();
+                                return `<div class="use-case-item" style="margin-bottom:6px;"><span class="use-case-icon">${{icon}}</span><span class="use-case-text">${{escapeText(cleanText)}}</span></div>`;
+                            }}).join('');
+                            ucBox.innerHTML = `<div class="evidence-title" style="color:var(--accent-blue); font-weight:700; margin-bottom:8px;">${{t.useCasesTitle}}:</div><div>${{ucListHtml}}</div>`;
+                            pane.appendChild(ucBox);
+                        }}
+                    }}
                     if (td.quickRun) {{
                         hasContent = true;
                         const qrBox = document.createElement('div');
