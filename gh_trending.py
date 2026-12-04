@@ -114,6 +114,11 @@ def parse_arguments():
         help="Bỏ qua việc tải README chi tiết (chạy nhanh hơn, phân tích dựa trên mô tả)",
     )
     parser.add_argument(
+        "--refresh-cache",
+        action="store_true",
+        help="Tải lại README thay vì dùng cache còn hạn; vẫn gắn nhãn nếu phải fallback cache cũ",
+    )
+    parser.add_argument(
         "--watchlist", "-w",
         action="store_true",
         help="Lọc và ưu tiên sắp xếp theo sở thích cấu hình trong watchlist.json",
@@ -134,7 +139,7 @@ def parse_arguments():
         "--min-maturity",
         choices=["production", "beta", "experimental"],
         default=None,
-        help="Lọc độ hoàn thiện dự án tối thiểu (production, beta, experimental)",
+        help="Lọc theo tín hiệu độ hoàn thiện tối thiểu; production chỉ là tín hiệu README, chưa xác minh",
     )
     parser.add_argument(
         "--alt", "--alternatives-only",
@@ -287,13 +292,15 @@ def main():
                 "model": args.model,
                 "deep": args.deep,
                 "webhook_url": getattr(args, "webhook", None),
+                "refresh_cache": args.refresh_cache,
             }
         )
         return
 
     if args.serve:
         from src.search_server import serve_dashboard
-        serve_dashboard(port=args.port, use_ai=args.ai, model=args.model, deep=args.deep, open_browser=not args.no_browser)
+        serve_dashboard(port=args.port, use_ai=args.ai, model=args.model, deep=args.deep,
+                        refresh_cache=args.refresh_cache, open_browser=not args.no_browser)
         return
 
     source = "hn" if args.hn else args.source
@@ -361,6 +368,7 @@ def main():
         watchlist=active_watchlist,
         deep=args.deep,
         model=args.model,
+        refresh_cache=args.refresh_cache,
     )
 
     # Filter by minimum maturity if requested
@@ -370,6 +378,8 @@ def main():
             analyses = [a for a in analyses if a.maturity_level == "production"]
         elif args.min_maturity == "beta":
             analyses = [a for a in analyses if a.maturity_level in ("production", "beta")]
+        elif args.min_maturity == "experimental":
+            analyses = [a for a in analyses if a.maturity_level in ("production", "beta", "experimental", "comprehensive", "active_dev")]
         if not args.json:
             print(f"{MAGENTA}🔍 Đã lọc theo độ chín '{args.min_maturity}': còn {len(analyses)}/{orig_count} repos.{RESET}")
 

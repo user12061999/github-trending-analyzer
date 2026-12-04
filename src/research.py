@@ -97,12 +97,24 @@ def linked_documents(readme, owner, repo, branch='HEAD'):
     return sorted(found, key=priority)[:3]
 
 
-def collect_sources(repo, readme, deep=False):
+def collect_sources(repo, readme, deep=False, readme_metadata=None):
     sources, gaps = [], []
     fetched_at = datetime.now(timezone.utc).isoformat()
     if readme:
-        sources.append({'id': 'S1', 'title': 'README', 'url': repo.url + '#readme', 'content': readme[:80000], 'fetched_at': fetched_at,
-                        'freshness': 'fresh fetch requested' if deep else 'cache freshness unknown'})
+        metadata = readme_metadata or {}
+        source = {
+            'id': 'S1',
+            'title': 'README',
+            'url': metadata.get('source_url') or repo.url + '#readme',
+            'content': readme[:80000],
+            'fetched_at': metadata.get('fetched_at') or fetched_at,
+            'freshness': 'fresh' if deep else metadata.get('freshness', 'cache freshness unknown'),
+        }
+        if metadata.get('cache_age_seconds') is not None:
+            source['cache_age_seconds'] = metadata['cache_age_seconds']
+        if metadata.get('timestamp_source'):
+            source['timestamp_source'] = metadata['timestamp_source']
+        sources.append(source)
     else:
         gaps.append('Không tải được README; chưa đủ dữ liệu để phân tích nội dung.')
     if not deep:

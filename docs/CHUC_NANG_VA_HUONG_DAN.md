@@ -112,10 +112,19 @@ Các nhãn độ hoàn thiện, velocity, phân loại, phù hợp và thay th�
 heuristic từ mô tả/tài liệu/stars, không phải kiểm chứng production hoặc
 đánh giá bảo mật. Công cụ không chạy repo, không xác minh benchmark, không
 thu thập release/news tự động và không đọc toàn bộ code.
+Features heuristic chỉ lấy từ README và có nguồn; use case được đánh dấu là
+gợi ý thử nghiệm. Tác động thực tế ghi “chưa đủ bằng chứng” nếu nguồn không
+xác nhận. Nhãn độ hoàn thiện kèm tín hiệu README nhưng không xác minh CI,
+license hoặc việc chạy phần mềm. Tốc độ stars hiển thị số stars trong kỳ và
+ước tính stars/ngày để xếp nhóm, không phải dự báo hoặc phần trăm đã xác minh.
 
 ### Phân tích thường và sâu
 
-Chế độ thường đọc README, có thể dùng cache trên đĩa `.cache/` chưa có TTL.
+Chế độ thường đọc README từ cache trên đĩa `.cache/` tối đa 24 giờ mặc định.
+Có thể cấu hình TTL bằng `GH_TRENDING_README_CACHE_TTL` (giây), hoặc dùng
+`--refresh-cache` để thử tải README mới. Nếu tải mới thất bại, cache cũ được
+dùng fallback và gắn trạng thái stale, thời điểm tải cùng tuổi cache. Chế độ
+sâu yêu cầu tải lại README và không fallback sang cache cũ.
 Chế độ sâu yêu cầu README mới, thêm metadata GitHub và tối đa 3 tài liệu
 văn bản được README liên kết trong cùng repo. Không tự thu thập tài liệu
 ngoài repository. Nguồn tải thất bại và khoảng trống bằng chứng được ghi rõ.
@@ -179,6 +188,7 @@ lọc CLI như `--alt`, `--match`, `--since`, `--limit` không cấu hình form 
 | `GEMINI_API_KEY` | Dùng khi bật `--ai` |
 | `GEMINI_MODEL` | Chọn model nếu không truyền `--model` |
 | `GH_TRENDING_PYTHON` | Chọn interpreter cho launcher `./trending` |
+| `GH_TRENDING_README_CACHE_TTL` | TTL README cache tính bằng giây; mặc định `86400` |
 
 `.env.example` chỉ là mẫu, chương trình **không tự nạp `.env`**. Đặt biến trong
 môi trường terminal trước khi chạy. Với server, dùng biến `GEMINI_API_KEY`;

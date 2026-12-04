@@ -28,42 +28,40 @@ def parse_star_count(val: Optional[str]) -> int:
         return 0
 
 
-def calculate_velocity(stars_since_str: str, stars_total_str: str) -> Tuple[float, str, str]:
-    """Calculate velocity growth rate and classify repo into velocity tiers.
+def calculate_velocity(
+    stars_since_str: str,
+    stars_total_str: str,
+    timeframe: str = "daily",
+) -> Tuple[float, str, str]:
+    """Estimate stars per day and classify activity using a normalized period.
 
-    Returns:
-        (growth_rate_pct, label, badge)
+    The score is stars/day, not a percentage of total stars. It is an estimate
+    because GitHub's weekly and monthly Trending windows are calendar periods.
+    Returns (estimated_stars_per_day, label, badge).
     """
-    since = parse_star_count(stars_since_str)
-    total = parse_star_count(stars_total_str)
+    since = max(0, parse_star_count(stars_since_str))
+    total = max(0, parse_star_count(stars_total_str))
+    period_days = {"daily": 1, "weekly": 7, "monthly": 30}.get(timeframe, 1)
+    period_name = {"daily": "ngày", "weekly": "tuần", "monthly": "tháng"}.get(timeframe, "kỳ")
 
     if total <= 0:
-        return 0.0, "📈 TĂNG TRƯỞNG ỔN ĐỊNH", "📈 Steady"
+        return 0.0, "⚪ CHƯA ĐỦ DỮ LIỆU", "⚪ Chưa đủ dữ liệu tăng trưởng"
 
-    rate_pct = round((since / total) * 100, 2)
+    stars_per_day = round(since / period_days, 2)
+    daily_share_pct = (stars_per_day / total) * 100
+    count_badge = f"+{since:,}★/{period_name}"
 
-    # 1. Breakout Star: New or low total stars (< 3000) with rapid influx
-    if (total < 3000 and since >= 150) or (rate_pct >= 10.0 and since >= 100):
-        label = "🔥 MỚI NỔI & CỰC HOT"
-        badge = f"🔥 Breakout Star (+{rate_pct}%)"
-        return rate_pct, label, badge
+    # These thresholds are estimates, not predictions or verified growth rates.
+    if (total < 3000 and stars_per_day >= 150) or (daily_share_pct >= 10.0 and stars_per_day >= 100):
+        return stars_per_day, "🔥 MỚI NỔI & CỰC HOT", f"🔥 Breakout Star ({count_badge}; ước tính)"
 
-    # 2. High Velocity: High daily addition or > 5% growth
-    if rate_pct >= 5.0 or since >= 350:
-        label = "⚡ TĂNG TRƯỞNG THẦN TỐC"
-        badge = f"⚡ High Velocity (+{rate_pct}%)"
-        return rate_pct, label, badge
+    if daily_share_pct >= 5.0 or stars_per_day >= 350:
+        return stars_per_day, "⚡ TĂNG TRƯỞNG THẦN TỐC", f"⚡ High Velocity ({count_badge}; ước tính)"
 
-    # 3. Established Giant: Big repository (> 25k stars) with steady trending
-    if total >= 25000 and rate_pct < 3.0:
-        label = "🏛️ DỰ ÁN KINH ĐIỂN"
-        badge = f"🏛️ Established ({total//1000}k★)"
-        return rate_pct, label, badge
+    if total >= 25000 and daily_share_pct < 3.0:
+        return stars_per_day, "🏛️ DỰ ÁN KINH ĐIỂN", f"🏛️ Established ({total // 1000}k★; {count_badge})"
 
-    # 4. Steady
-    label = "📈 TĂNG TRƯỞNG ỔN ĐỊNH"
-    badge = f"📈 Steady (+{rate_pct}%)"
-    return rate_pct, label, badge
+    return stars_per_day, "📈 TĂNG TRƯỞNG ỔN ĐỊNH", f"📈 Steady ({count_badge}; ước tính)"
 
 
 # Common tech stack signatures to detect in README or description
@@ -118,6 +116,30 @@ def extract_tech_stack(corpus: str) -> List[str]:
     return detected[:6]
 
 
+def collect_maturity_signals(readme_raw: Optional[str], repo_type: str = "tool_app") -> List[str]:
+    """List maturity indicators mentioned in the README; these are not verified."""
+    if repo_type == "course_tutorial":
+        return ["Đánh giá mức độ đầy đủ của tài liệu, không phải độ sẵn sàng phần mềm."]
+    if repo_type == "awesome_list":
+        return ["Repository là danh mục tài nguyên; không áp dụng tiêu chí triển khai phần mềm."]
+    if repo_type == "dataset_benchmark":
+        return ["Repository là dataset/benchmark; không áp dụng tiêu chí triển khai phần mềm."]
+
+    readme = (readme_raw or "").lower()
+    if not readme.strip():
+        return []
+
+    checks = (
+        (r"actions/workflows|circleci|travis-ci|codecov|badge\.svg", "README đề cập CI hoặc badge (chưa xác minh trạng thái chạy)."),
+        (r"\btests?\b|pytest|npm test|cargo test|go test|benchmark", "README đề cập test/benchmark (chưa chạy xác minh)."),
+        (r"docker run|docker-compose|helm|kubernetes|k8s|deploy", "README đề cập cách triển khai."),
+        (r"pip install|npm install|cargo install|brew install|go install", "README đề cập gói/lệnh cài đặt."),
+        (r"license|apache 2\.0|mit license|bsd", "README đề cập license (chưa xác minh file/license áp dụng)."),
+        (r"documentation|docs\.|readthedocs|contributing\.md|api reference", "README đề cập tài liệu hướng dẫn."),
+    )
+    return [description for pattern, description in checks if re.search(pattern, readme)]
+
+
 def evaluate_maturity(
     name: str,
     description: str,
@@ -125,31 +147,31 @@ def evaluate_maturity(
     stars_total_str: str = "0",
     repo_type: str = "tool_app",
 ) -> Tuple[str, str]:
-    """Evaluate project maturity into Production Ready, Beta, Experimental, or Educational.
+    """Estimate maturity from documented signals; do not treat it as verification.
 
     Returns:
         (maturity_level, maturity_badge)
-        Levels: 'production', 'beta', 'experimental', 'comprehensive', 'active_dev'
+        Levels include 'production' (signals only), 'beta', 'experimental', and 'unknown'.
     """
     # 0. Specialized evaluation for non-software repositories
     if repo_type == "course_tutorial":
         readme = (readme_raw or "").lower()
-        if any(w in readme for w in ("syllabus", "table of contents", "chapter", "lecture", "assignment", "curriculum")) or parse_star_count(stars_total_str) >= 500:
+        if any(w in readme for w in ("syllabus", "table of contents", "chapter", "lecture", "assignment", "curriculum")):
             return "comprehensive", "📚 Giáo trình hoàn chỉnh"
-        return "active_dev", "🟡 Đang cập nhật tài liệu"
+        return "unknown", "⚪ Chưa đủ dữ liệu về tài liệu giáo trình"
 
     if repo_type == "awesome_list":
-        return "comprehensive", "📋 Danh mục chọn lọc"
+        return "unknown", "📋 Danh mục tài nguyên (không áp dụng maturity phần mềm)"
 
     if repo_type == "dataset_benchmark":
-        return "comprehensive", "📊 Dataset / Benchmark hoàn chỉnh"
+        return "unknown", "📊 Dataset / Benchmark (không áp dụng maturity phần mềm)"
 
-    total_stars = parse_star_count(stars_total_str)
     readme = (readme_raw or "").lower()
     desc = (description or "").lower()
     full_text = f"{desc}\n{readme[:4000]}"
 
-    # 1. Experimental check (explicit markers)
+    # Explicit project status is useful evidence, but the score below is not a
+    # substitute for checking CI, releases, license, or running the software.
     experimental_keywords = [
         "proof of concept", "poc", "experimental", "toy project", "demo only",
         "research prototype", "work in progress", "wip", "not ready for production",
@@ -159,9 +181,12 @@ def evaluate_maturity(
         if exp_kw in full_text:
             return "experimental", "🟠 Experimental / Prototype"
 
-    # 2. Production Ready check
+    if not readme.strip():
+        return "unknown", "⚪ Chưa đủ dữ liệu để đánh giá"
+
+    # Score only indicators present in documentation. Star count is not a
+    # maturity signal and is deliberately excluded.
     score = 0
-    # CI/CD & Tests
     if re.search(r"actions/workflows|circleci|travis-ci|codecov|badge\.svg", readme):
         score += 2
     if re.search(r"\btests?\b|pytest|npm test|cargo test|go test|benchmark", readme):
@@ -183,18 +208,12 @@ def evaluate_maturity(
     if re.search(r"documentation|docs\.|readthedocs|contributing\.md|api reference", readme):
         score += 2
 
-    # High star baseline
-    if total_stars >= 5000:
-        score += 2
-    elif total_stars >= 2000:
-        score += 1
-
     if score >= 6:
-        return "production", "🟢 Production Ready"
+        return "production", "🟢 Nhiều tín hiệu triển khai (chưa xác minh)"
     elif score >= 3:
-        return "beta", "🟡 Beta / Active Dev"
+        return "beta", "🟡 Có tín hiệu phát triển (chưa xác minh)"
     else:
-        return "experimental", "🟠 Experimental / Prototype"
+        return "unknown", "⚪ Chưa đủ tín hiệu để đánh giá"
 
 
 def extract_quick_run(

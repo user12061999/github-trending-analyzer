@@ -95,11 +95,34 @@ class TestResearch(unittest.TestCase):
         self.assertEqual(analysis.key_features, [])
         self.assertNotIn('tối ưu hiệu năng', analysis.core_purpose)
         self.assertIn('Chưa xác định', analysis.why_trending)
+        self.assertIn('Chưa đủ bằng chứng', analysis.real_world_impact)
+        self.assertTrue(all('chưa được repository xác nhận' in item for item in analysis.use_cases))
+
+    def test_heuristic_features_are_extracted_and_source_linked(self):
+        analysis = analyze_repo_heuristic(repo(), '## Features\n- Handles local document indexing and retrieval.')
+        self.assertEqual(len(analysis.key_features), 1)
+        self.assertIn('[S1]', analysis.key_features[0])
+        self.assertTrue(any(item.get('source_id') == 'S1' and item.get('topic') == 'key_features' for item in analysis.evidence))
+        self.assertTrue(any(item.get('source_id') == 'G1' and item.get('topic') == 'core_purpose' for item in analysis.evidence))
 
     def test_long_readme_preserves_late_important_section(self):
         sources, _ = collect_sources(repo(), '# Intro\n' + 'padding ' * 1200 + '\n## Limitations\nOnly local storage is supported.')
         context = research_context(sources, budget=4000)
         self.assertIn('Only local storage is supported.', context)
+
+    @patch('src.analyzer.fetch_repo_readme', return_value={
+        'content': README,
+        'source_url': 'https://raw.githubusercontent.com/team/tool/main/README.md',
+        'fetched_at': '2026-11-01T00:00:00+00:00',
+        'freshness': 'stale',
+        'cache_age_seconds': 86400,
+    })
+    def test_cache_age_and_stale_status_reach_analysis_sources(self, fetch):
+        analysis = analyze_repository(repo())
+        readme_source = next(source for source in analysis.data_sources if source['id'] == 'S1')
+        self.assertEqual(readme_source['freshness'], 'stale')
+        self.assertEqual(readme_source['cache_age_seconds'], 86400)
+        self.assertIn('stale', generate_markdown_report([analysis]))
 
     @patch('src.analyzer.urllib.request.urlopen')
     def test_ai_schema_rejection_falls_back_with_warning(self, request):

@@ -79,6 +79,17 @@ class TestRepoType(unittest.TestCase):
         self.assertEqual(level, "comprehensive")
         self.assertIn("Giáo trình", badge)
 
+    def test_stars_alone_do_not_make_course_comprehensive(self):
+        level, badge = evaluate_maturity(
+            "org/course",
+            "Course materials",
+            readme_raw="Introductory programming lessons.",
+            stars_total_str="8500",
+            repo_type="course_tutorial",
+        )
+        self.assertEqual(level, "unknown")
+        self.assertIn("Chưa đủ dữ liệu", badge)
+
     def test_quick_run_suppressed_for_non_software(self):
         # In a course or awesome list, random pip install commands are not the application
         readme = """

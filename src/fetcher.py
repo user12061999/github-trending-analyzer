@@ -12,6 +12,7 @@ from src.scraper import get_ssl_context
 
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".cache")
+DEFAULT_README_CACHE_TTL_SECONDS = 24 * 60 * 60
 
 
 def ensure_cache_dir():
@@ -21,6 +22,10 @@ def ensure_cache_dir():
 
 def _cache_key(owner: str, repo: str) -> str:
     return f"{owner}_{repo}_README.md"
+
+
+def _readme_metadata_path(owner: str, repo: str) -> str:
+    return os.path.join(CACHE_DIR, _cache_key(owner, repo) + ".meta.json")
 
 
 def get_cached_readme(owner: str, repo: str) -> Optional[str]:
@@ -35,7 +40,38 @@ def get_cached_readme(owner: str, repo: str) -> Optional[str]:
     return None
 
 
-def save_cached_readme(owner: str, repo: str, content: str):
+def get_cached_readme_metadata(owner: str, repo: str) -> Dict[str, Any]:
+    """Read cache provenance, estimating the timestamp from file mtime for old caches."""
+    filepath = os.path.join(CACHE_DIR, _cache_key(owner, repo))
+    metadata_path = _readme_metadata_path(owner, repo)
+    metadata = {}
+    try:
+        with open(metadata_path, "r", encoding="utf-8") as f:
+            value = json.load(f)
+        if isinstance(value, dict):
+            metadata = value
+    except (OSError, ValueError, TypeError):
+        pass
+
+    if not metadata.get("fetched_at"):
+        try:
+            modified = os.path.getmtime(filepath)
+            metadata["fetched_at"] = datetime.datetime.fromtimestamp(
+                modified, datetime.timezone.utc
+            ).isoformat()
+            metadata["timestamp_source"] = "file_mtime_estimate"
+        except OSError:
+            metadata["fetched_at"] = ""
+    return metadata
+
+
+def save_cached_readme(
+    owner: str,
+    repo: str,
+    content: str,
+    source_url: str = "",
+    fetched_at: Optional[str] = None,
+):
     ensure_cache_dir()
     filepath = os.path.join(CACHE_DIR, _cache_key(owner, repo))
     try:
@@ -43,14 +79,73 @@ def save_cached_readme(owner: str, repo: str, content: str):
             f.write(content)
     except Exception:
         pass
+    try:
+        with open(_readme_metadata_path(owner, repo), "w", encoding="utf-8") as f:
+            json.dump({
+                "source_url": source_url,
+                "fetched_at": fetched_at or datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            }, f, ensure_ascii=False)
+    except Exception:
+        pass
 
 
-def fetch_repo_readme(owner: str, repo: str, timeout: int = 10, use_cache: bool = True) -> Optional[str]:
-    """Fetch README content for a given owner and repository."""
+def _resolve_readme_cache_ttl(cache_ttl_seconds: Optional[int]) -> int:
+    if cache_ttl_seconds is None:
+        configured = os.environ.get("GH_TRENDING_README_CACHE_TTL")
+        if configured is None:
+            return DEFAULT_README_CACHE_TTL_SECONDS
+        try:
+            cache_ttl_seconds = int(configured)
+        except ValueError:
+            raise ValueError("GH_TRENDING_README_CACHE_TTL phải là số giây không âm.") from None
+    if type(cache_ttl_seconds) is not int or cache_ttl_seconds < 0:
+        raise ValueError("cache_ttl_seconds phải là số giây không âm.")
+    return cache_ttl_seconds
+
+
+def _readme_result(content, metadata, return_metadata):
+    if return_metadata:
+        return {"content": content, **metadata}
+    return content
+
+
+def fetch_repo_readme(
+    owner: str,
+    repo: str,
+    timeout: int = 10,
+    use_cache: bool = True,
+    cache_ttl_seconds: Optional[int] = None,
+    refresh: bool = False,
+    return_metadata: bool = False,
+) -> Optional[Any]:
+    """Fetch README, using a configurable TTL and labeled stale-cache fallback.
+
+    The default return type remains the README text for backwards compatibility.
+    Callers may request a metadata dictionary with ``return_metadata=True``.
+    """
+    ttl = _resolve_readme_cache_ttl(cache_ttl_seconds)
+    stale_content = None
+    stale_metadata = {}
     if use_cache:
         cached = get_cached_readme(owner, repo)
         if cached:
-            return cached
+            stale_content = cached
+            stale_metadata = get_cached_readme_metadata(owner, repo)
+            try:
+                fetched_at = datetime.datetime.fromisoformat(
+                    stale_metadata.get("fetched_at", "").replace("Z", "+00:00")
+                )
+                if fetched_at.tzinfo is None:
+                    fetched_at = fetched_at.replace(tzinfo=datetime.timezone.utc)
+                age_seconds = max(0, int((datetime.datetime.now(datetime.timezone.utc) - fetched_at).total_seconds()))
+            except (ValueError, TypeError):
+                age_seconds = None
+            if not refresh and ttl > 0 and age_seconds is not None and age_seconds < ttl:
+                return _readme_result(cached, {
+                    **stale_metadata,
+                    "freshness": "cached",
+                    "cache_age_seconds": age_seconds,
+                }, return_metadata)
 
     candidate_urls = [
         f"https://raw.githubusercontent.com/{owner}/{repo}/HEAD/README.md",
@@ -74,13 +169,25 @@ def fetch_repo_readme(owner: str, repo: str, timeout: int = 10, use_cache: bool 
 
                     content = response.read().decode("utf-8", errors="replace")
                     if content and len(content.strip()) > 20:
+                        fetched_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
                         if use_cache:
-                            save_cached_readme(owner, repo, content)
-                        return content
+                            save_cached_readme(owner, repo, content, source_url=url, fetched_at=fetched_at)
+                        return _readme_result(content, {
+                            "source_url": url,
+                            "fetched_at": fetched_at,
+                            "freshness": "fresh",
+                            "cache_age_seconds": 0,
+                        }, return_metadata)
         except Exception:
             continue
 
-    return None
+    if stale_content and use_cache:
+        return _readme_result(stale_content, {
+            **stale_metadata,
+            "freshness": "stale",
+            "cache_age_seconds": age_seconds,
+        }, return_metadata)
+    return _readme_result(None, {"source_url": "", "fetched_at": "", "freshness": "unavailable", "cache_age_seconds": None}, return_metadata)
 
 
 def clean_markdown_for_analysis(content: str, max_chars: int = 4000) -> str:

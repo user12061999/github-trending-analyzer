@@ -14,7 +14,7 @@ Tạo bản ZIP mã nguồn: `python3 scripts/package_release.py` (đầu ra tro
 - ⚡ **Nhận diện siêu bứt phá (Breakout & Velocity Score):** Tự động phát hiện các dự án mới nổi tăng trưởng thần tốc (`🔥 Breakout Star`, `⚡ High Velocity`, `🏛️ Established Giant`).
 - 🎯 **Cá nhân hóa theo sở thích (Watchlist & Match Score):** Cấu hình từ khoá, ngôn ngữ, chuyên mục yêu thích trong `watchlist.json` để tự động chấm điểm phù hợp (0-100%) và ưu tiên hiển thị.
 - 🏷️ **Phân loại loại Repository (Repo Type Taxonomy):** Tự động phân biệt bản chất dự án (`🛠️ Tool / App`, `📦 Library / SDK`, `🧠 AI Model / Weights`, `📚 Khóa học / Tài liệu`, `📋 Awesome List`, `📊 Dataset / Benchmark`) và áp dụng tiêu chuẩn đánh giá riêng, tránh đánh giá nhầm khóa học thành phần mềm sản xuất.
-- 🟢 **Đánh giá độ "chín" dự án (Maturity Check):** Phân loại dự án sẵn sàng thực tế (`🟢 Production Ready`), đang phát triển tích cực (`🟡 Beta`), hoặc thử nghiệm (`🟠 Experimental`).
+- 🔎 **Tín hiệu độ hoàn thiện (Maturity):** Hiển thị dấu hiệu trong README; trạng thái thiếu dữ liệu được giữ riêng, còn tín hiệu triển khai không đồng nghĩa đã xác minh production.
 - 🛠️ **Trích xuất Tech Stack & Lệnh chạy thử nhanh (Quick Run):** Tự động nhận diện công nghệ nền tảng và lệnh một dòng copy chạy ngay (`docker run`, `pip install`, `npm`, `cargo`).
 - 🕰️ **Bộ nhớ quỹ đạo & Lịch sử (SQLite Temporal Memory):** Tự động ghi nhớ snapshot phân tích, nhận diện dự án mới nổi lần đầu (`🌱 Mới xuất hiện`) và dự án quay trở lại (`🔄 Đã gặp N lần`).
 - 👥 **Vòng phản hồi & Tự học sở thích (Adaptive Watchlist):** Đánh giá trực quan 👍/👎, gắn trạng thái nghiên cứu (`🔖 Muốn thử`, `✅ Đã thử`, `⏭️ Bỏ qua`) và tự động học từ khóa, ngôn ngữ bạn yêu thích để cập nhật watchlist.
@@ -201,6 +201,9 @@ python3 -m unittest discover tests
 # Đọc README mới + metadata + tối đa 3 tài liệu được README liên kết trong cùng repo
 ./trending --deep --limit 5 -o deep_report.md
 
+# Bỏ qua cache README trong lượt chạy thường; TTL mặc định 24 giờ
+./trending --refresh-cache --limit 5
+
 # AI diễn giải tiếng Việt, giải thích cơ chế và use cases, dẫn nguồn [S1], [S2]
 # Chỉ bật --ai khi muốn sử dụng API của bạn; có thể phát sinh phí của provider.
 export GEMINI_API_KEY="your_api_key_here"
@@ -218,8 +221,10 @@ và diễn giải tiếng Việt, nhưng vẫn cần kiểm tra các suy luận 
 Công cụ đọc tài liệu, không chạy code repo hoặc xác minh benchmark.
 `--deep` không kết hợp với `--no-readme`. Tài liệu nằm ngoài repo, source code
 và release/news chưa được thu thập tự động. API GitHub không xác thực có thể
-rate limit; lỗi nguồn và fallback AI được ghi rõ. Chế độ thường vẫn có thể dùng
-cache README cũ; chế độ deep yêu cầu tải lại.
+rate limit; lỗi nguồn và fallback AI được ghi rõ. Chế độ thường dùng cache README
+tối đa 24 giờ (có thể đặt `GH_TRENDING_README_CACHE_TTL` theo giây).
+`--refresh-cache` thử tải mới; nếu mạng lỗi, cache cũ có thể được dùng lại nhưng
+được đánh dấu stale cùng tuổi cache. Chế độ deep yêu cầu tải lại và không fallback.
 
 Model đọc từ `--model`, rồi `GEMINI_MODEL`, mặc định `gemini-3.1-flash-lite`.
 File `.env.example` là mẫu; chương trình đọc biến môi trường, không tự nạp `.env`.

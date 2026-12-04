@@ -64,6 +64,18 @@ def research_sections(analysis):
     ]
 
 
+def _format_age(seconds):
+    if type(seconds) is not int or seconds < 0:
+        return ""
+    if seconds < 60:
+        return f"{seconds}s"
+    if seconds < 3600:
+        return f"{seconds // 60}m"
+    if seconds < 86400:
+        return f"{seconds // 3600}h"
+    return f"{seconds // 86400}d"
+
+
 def format_repo_card(analysis: RepoAnalysis, index: int, total: int, width: int = 80) -> str:
     """Format a single repository analysis as a bordered terminal card."""
     lines = []
@@ -97,7 +109,7 @@ def format_repo_card(analysis: RepoAnalysis, index: int, total: int, width: int 
         v_color = RED if "Breakout" in analysis.velocity_badge else (YELLOW if "Velocity" in analysis.velocity_badge else CYAN)
         status_badges.append(f"{v_color}{BOLD}{analysis.velocity_badge}{RESET}")
     if analysis.maturity_badge:
-        m_color = GREEN if "Production" in analysis.maturity_badge else (YELLOW if "Beta" in analysis.maturity_badge else MAGENTA)
+        m_color = CYAN if "Nhiều tín hiệu" in analysis.maturity_badge else (YELLOW if "Có tín hiệu" in analysis.maturity_badge or "Beta" in analysis.maturity_badge else MAGENTA)
         status_badges.append(f"{m_color}{BOLD}{analysis.maturity_badge}{RESET}")
     if getattr(analysis, "grounding_score", None):
         g_color = GREEN if analysis.grounding_score >= 80 else (YELLOW if analysis.grounding_score >= 60 else RED)
@@ -110,6 +122,8 @@ def format_repo_card(analysis: RepoAnalysis, index: int, total: int, width: int 
 
     if status_badges:
         lines.append(f"{CYAN}│{RESET} " + "  ".join(status_badges))
+    if getattr(analysis, "maturity_signals", None):
+        lines.append(f"{CYAN}│{RESET} {DIM}🔎 Tín hiệu độ hoàn thiện (chưa xác minh): {'; '.join(analysis.maturity_signals)}{RESET}")
 
     if analysis.commercial_alternative:
         alt_desc = get_alternative_description(analysis.commercial_alternative)
@@ -179,7 +193,9 @@ def format_repo_card(analysis: RepoAnalysis, index: int, total: int, width: int 
     if analysis.data_sources:
         lines.append(f"{CYAN}│{RESET} {BOLD}NGUỒN TÀI LIỆU:{RESET}")
         for source in analysis.data_sources:
-            lines.append(f"{CYAN}│{RESET} [{source['id']}] {source['title']}: {source['url']}")
+            age = _format_age(source.get("cache_age_seconds"))
+            age_text = f" · cache age {age}" if age else ""
+            lines.append(f"{CYAN}│{RESET} [{source['id']}] {source['title']}: {source['url']} · {source.get('freshness', 'freshness unknown')}{age_text}")
 
     # Why Trending / Quick Verdict
     if analysis.why_trending or analysis.quick_verdict:
@@ -240,6 +256,8 @@ def generate_markdown_report(analyses: List[RepoAnalysis], timeframe: str = "dai
         md.append(f"### {i}. [{a.name}]({a.url})")
         md.append(f"- **Ngôn ngữ**: `{a.language}` | **Tổng sao**: ⭐ {a.stars_total} (+{a.stars_since} {a.timeframe})")
         md.append(f"- **Độ bứt phá**: {a.velocity_badge or 'Bình thường'} | **Độ hoàn thiện**: {a.maturity_badge or 'Đang phát triển'}")
+        if getattr(a, "maturity_signals", None):
+            md.append("- **Tín hiệu độ hoàn thiện (chưa xác minh)**: " + "; ".join(a.maturity_signals))
         if a.commercial_alternative:
             alt_desc = get_alternative_description(a.commercial_alternative)
             md.append(f"- **💡 Thay thế mã nguồn mở cho**: **{a.commercial_alternative}** ({alt_desc})")
@@ -314,7 +332,9 @@ def generate_markdown_report(analyses: List[RepoAnalysis], timeframe: str = "dai
         if a.data_sources:
             md.extend(["#### Nguồn đã đọc", ""])
             for source in a.data_sources:
-                md.append(f"- [{source['id']}] [{source['title']}]({source['url']}) — {source['fetched_at']}; {source['freshness']}")
+                age = _format_age(source.get("cache_age_seconds"))
+                age_text = f"; tuổi cache {age}" if age else ""
+                md.append(f"- [{source['id']}] [{source['title']}]({source['url']}) — {source.get('fetched_at') or 'thời điểm chưa rõ'}; {source.get('freshness', 'freshness unknown')}{age_text}")
             md.append("")
         md.append("---")
         md.append("")

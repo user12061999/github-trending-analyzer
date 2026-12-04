@@ -564,9 +564,10 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
         .tag-velocity-breakout {{ color: #f85149; background: rgba(248, 81, 73, 0.15); border: 1px solid #f85149; }}
         .tag-velocity-high {{ color: #d29922; background: rgba(210, 153, 34, 0.15); border: 1px solid #d29922; }}
         .tag-velocity-giant {{ color: #58a6ff; background: rgba(88, 166, 255, 0.15); border: 1px solid #58a6ff; }}
-        .tag-maturity-prod {{ color: #3fb950; background: rgba(63, 185, 80, 0.15); border: 1px solid #3fb950; }}
+        .tag-maturity-prod {{ color: #58a6ff; background: rgba(88, 166, 255, 0.15); border: 1px solid #58a6ff; }}
         .tag-maturity-beta {{ color: #d29922; background: rgba(210, 153, 34, 0.15); border: 1px solid #d29922; }}
         .tag-maturity-exp {{ color: #f85149; background: rgba(248, 81, 73, 0.15); border: 1px solid #f85149; }}
+        .tag-maturity-unknown {{ color: #8b949e; background: rgba(139, 148, 158, 0.12); border: 1px solid #8b949e; }}
         .tag-match {{ color: #f0883e; background: rgba(240, 136, 62, 0.15); border: 1px solid #f0883e; font-weight: bold; }}
         .tag-alternative {{ color: #d2a8ff; background: rgba(210, 168, 255, 0.15); border: 1px solid #bc8cff; font-weight: bold; }}
         .tag-new-entry {{ color: #3fb950; background: rgba(63, 185, 80, 0.15); border: 1px solid rgba(63, 185, 80, 0.4); }}
@@ -2628,12 +2629,13 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 </select>
                 <select id="maturityFilter" class="select-filter" onchange="filterCards()">
                     <option value="">Tất cả độ hoàn thiện</option>
-                    <option value="production">🟢 Production Ready</option>
+                    <option value="production">🔵 Nhiều tín hiệu triển khai (chưa xác minh)</option>
                     <option value="beta">🟡 Beta / Active Dev</option>
                     <option value="experimental">🟠 Experimental</option>
+                    <option value="unknown">⚪ Chưa đủ dữ liệu</option>
                 </select>
                 <select {'hidden' if search_endpoint else ''} id="velocityFilter" class="select-filter" onchange="filterCards()">
-                    <option value="">Tất cả tốc độ tăng trưởng</option>
+                    <option value="">Tất cả nhóm tốc độ stars (ước tính)</option>
                     <option value="breakout">🔥 Siêu bứt phá (Breakout)</option>
                     <option value="velocity">⚡ Tăng trưởng nhanh (High Velocity)</option>
                     <option value="giant">🏛️ Dự án kinh điển (Established)</option>
@@ -3700,7 +3702,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
         function getMaturityBadgeClass(level) {{
             if (level === "production") return "tag-maturity-prod";
             if (level === "beta") return "tag-maturity-beta";
-            return "tag-maturity-exp";
+            if (level === "experimental") return "tag-maturity-exp";
+            return "tag-maturity-unknown";
         }}
 
         function escapeText(value) {{
@@ -3778,7 +3781,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                             ${{r.grounding_score ? `<span class="pill-tag tag-grounding" title="Grounding: ${{r.grounding_score}}/100">🛡️ Grounding: ${{r.grounding_score}}/100</span>` : ''}}
                             ${{r.is_new_entry ? `<span class="pill-tag tag-new-entry">${{t.tagNewEntry}}</span>` : `<span class="pill-tag tag-returning">${{t.tagReturning(r.times_seen)}}</span>`}}
                             ${{r.velocity_badge ? `<span class="pill-tag ${{velClass}}">${{r.velocity_badge}}</span>` : ''}}
-                            ${{r.maturity_badge ? `<span class="pill-tag ${{matClass}}">${{r.maturity_badge}}</span>` : ''}}
+                            ${{r.maturity_badge ? `<span class="pill-tag ${{matClass}}" title="${{escapeText((raw.maturity_signals || []).join('; '))}}">${{r.maturity_badge}}</span>` : ''}}
                             ${{r.commercial_alternative ? `<span class="pill-tag tag-alternative">${{t.tagAlt(r.commercial_alternative)}}</span>` : ''}}
                             ${{r.match_score > 0 ? `<span class="pill-tag tag-match">⭐ ${{r.match_score}}% Match</span>` : ''}}
                             ${{r.latest_release && r.latest_release.tag_name ? `<span class="pill-tag tag-release" title="${{t.latestReleaseTitle}}">🏷️ ${{escapeText(r.latest_release.tag_name)}}</span>` : ''}}
@@ -4171,7 +4174,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     if (/^https:\/\/(github\.com|raw\.githubusercontent\.com)\//.test(source.url)) link.href = source.url;
                     link.target = '_blank'; link.rel = 'noopener noreferrer';
                     row.appendChild(link);
-                    row.appendChild(document.createTextNode(` · ${{source.fetched_at}} · ${{source.freshness}}`));
+                    const cacheAge = Number.isInteger(source.cache_age_seconds) ? ` · cache age ${{source.cache_age_seconds}}s` : '';
+                    row.appendChild(document.createTextNode(` · ${{source.fetched_at || 'Thời điểm chưa rõ'}} · ${{source.freshness || 'Freshness chưa rõ'}}${{cacheAge}}`));
                     details.appendChild(row);
                 }});
                 const deepBtn = document.createElement('button');
@@ -4737,18 +4741,20 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             }}
 
             // 3. Maturity Breakdown
-            const matCounts = {{ production: 0, beta: 0, experimental: 0 }};
+            const matCounts = {{ production: 0, beta: 0, experimental: 0, unknown: 0 }};
             repos.forEach(r => {{
                 if (r.maturity_level === 'production') matCounts.production++;
                 else if (r.maturity_level === 'experimental') matCounts.experimental++;
-                else matCounts.beta++;
+                else if (r.maturity_level === 'beta') matCounts.beta++;
+                else matCounts.unknown++;
             }});
             const matContainer = document.getElementById('maturityBars');
             if (matContainer) {{
                 matContainer.innerHTML = `
-                    <div class="maturity-row"><span>🟢 Production Ready:</span> <strong>${{matCounts.production}} (${{Math.round(matCounts.production / total * 100)}}%)</strong></div>
+                    <div class="maturity-row"><span>🔵 Nhiều tín hiệu triển khai (chưa xác minh):</span> <strong>${{matCounts.production}} (${{Math.round(matCounts.production / total * 100)}}%)</strong></div>
                     <div class="maturity-row"><span>🟡 Beta / Active:</span> <strong>${{matCounts.beta}} (${{Math.round(matCounts.beta / total * 100)}}%)</strong></div>
                     <div class="maturity-row"><span>🟠 Experimental:</span> <strong>${{matCounts.experimental}} (${{Math.round(matCounts.experimental / total * 100)}}%)</strong></div>
+                    <div class="maturity-row"><span>⚪ Chưa đủ dữ liệu:</span> <strong>${{matCounts.unknown}} (${{Math.round(matCounts.unknown / total * 100)}}%)</strong></div>
                 `;
             }}
         }}
@@ -5542,7 +5548,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                                     <div style="display:flex; gap:6px; flex-wrap:wrap;">
                                         <span class="pill-tag tag-category">🏷️ ${{escapeText(r.category || '')}}</span>
                                         ${{repoTypeDisplay ? `<span class="pill-tag tag-repo-type">${{escapeText(repoTypeDisplay)}}</span>` : ''}}
-                                        ${{r.maturity_badge ? `<span class="pill-tag ${{matClass}}">${{escapeText(r.maturity_badge)}}</span>` : ''}}
+                                        ${{r.maturity_badge ? `<span class="pill-tag ${{matClass}}" title="${{escapeText((r.maturity_signals || []).join('; '))}}">${{escapeText(r.maturity_badge)}}</span>` : ''}}
                                         ${{r.velocity_badge ? `<span class="pill-tag ${{velClass}}">${{escapeText(r.velocity_badge)}}</span>` : ''}}
                                     </div>
                                 </div>
@@ -6289,4 +6295,3 @@ def save_and_open_html_dashboard(
             pass
 
     return abs_path
-

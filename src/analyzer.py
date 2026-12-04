@@ -12,7 +12,7 @@ from typing import Dict, List, Optional, Any
 
 from src.alternatives import detect_commercial_alternative
 from src.fetcher import clean_markdown_for_analysis, fetch_repo_readme
-from src.maturity import calculate_velocity, evaluate_maturity, extract_quick_run, extract_tech_stack
+from src.maturity import calculate_velocity, collect_maturity_signals, evaluate_maturity, extract_quick_run, extract_tech_stack
 from src.scraper import TrendingRepo
 from src.watchlist import compute_repo_match_score
 from src.research import collect_sources, extract_research, research_context
@@ -52,8 +52,9 @@ class RepoAnalysis:
     matched_keywords: List[str] = field(default_factory=list)
     repo_type: str = "tool_app"  # 'tool_app', 'library_sdk', 'ai_model', 'course_tutorial', 'awesome_list', 'dataset_benchmark'
     repo_type_badge: str = "🛠️ Tool / App"
-    maturity_level: str = "beta"  # 'production', 'beta', 'experimental', 'comprehensive', 'active_dev'
-    maturity_badge: str = "🟡 Beta / Active Dev"
+    maturity_level: str = "unknown"  # 'production', 'beta', 'experimental', 'unknown', etc.
+    maturity_badge: str = "⚪ Chưa đủ dữ liệu để đánh giá"
+    maturity_signals: List[str] = field(default_factory=list)
     tech_stack: List[str] = field(default_factory=list)
     quick_run: str = ""
     commercial_alternative: str = ""
@@ -128,6 +129,7 @@ class RepoAnalysis:
             "matched_keywords": self.matched_keywords,
             "maturity_level": self.maturity_level,
             "maturity_badge": self.maturity_badge,
+            "maturity_signals": self.maturity_signals,
             "repo_type": self.repo_type,
             "repo_type_badge": self.repo_type_badge,
             "tech_stack": self.tech_stack,
@@ -214,7 +216,7 @@ def detect_category(text: str, language: str = "") -> str:
 
 
 def extract_features_from_markdown(content: str) -> List[str]:
-    """Extract bullet point and structured features from markdown content."""
+    """Extract features only from an explicitly feature/overview section."""
     if not content:
         return []
 
@@ -242,7 +244,9 @@ def extract_features_from_markdown(content: str) -> List[str]:
             feature_section = match.group(0)
             break
 
-    target_text = feature_section if feature_section else cleaned
+    if not feature_section:
+        return []
+    target_text = feature_section
 
     # Check for Markdown comparison or feature tables: | Feature / Pain Point | Fix / Description |
     table_rows = re.findall(r"\|\s*([^|\n]+)\s*\|\s*([^|\n]+)\s*\|", target_text)
@@ -732,6 +736,52 @@ def synthesize_practical_use_cases_en(
     ]
 
 
+def _add_heuristic_provenance(
+    analysis: RepoAnalysis,
+    repo: TrendingRepo,
+    feature_quotes: Optional[List[str]] = None,
+) -> None:
+    """Expose the inputs behind heuristic claims instead of implying verification."""
+    if repo.description:
+        if not any(source.get("id") == "G1" for source in analysis.data_sources):
+            analysis.data_sources.insert(0, {
+                "id": "G1",
+                "title": "GitHub repository description",
+                "url": repo.url,
+                "fetched_at": "",
+                "freshness": "Collected from the Trending/Search result; capture time unavailable",
+            })
+        if not any(item.get("source_id") == "G1" and item.get("topic") == "core_purpose" for item in analysis.evidence):
+            analysis.evidence.append({
+                "source_id": "G1",
+                "section": "Repository description",
+                "quote": repo.description,
+                "topic": "core_purpose",
+                "basis": "source excerpt",
+            })
+    elif analysis.core_purpose and any(source.get("id") == "S1" for source in analysis.data_sources):
+        if not any(item.get("source_id") == "S1" and item.get("topic") == "core_purpose" for item in analysis.evidence):
+            analysis.evidence.append({
+                "source_id": "S1",
+                "section": "README introduction",
+                "quote": analysis.core_purpose,
+                "topic": "core_purpose",
+                "basis": "translated/summarized from README; see source",
+            })
+
+    for index, feature in enumerate(analysis.key_features):
+        quote = feature_quotes[index] if feature_quotes and index < len(feature_quotes) else feature
+        if not any(item.get("source_id") == "S1" and item.get("topic") == "key_features" and item.get("quote") == quote for item in analysis.evidence):
+            analysis.evidence.append({
+                "source_id": "S1",
+                "section": "README feature extraction",
+                "quote": quote,
+                "translation": feature,
+                "topic": "key_features",
+                "basis": "extracted from an explicit README feature section; not independently verified",
+            })
+
+
 def analyze_repo_heuristic(repo: TrendingRepo, readme_raw: Optional[str] = None) -> RepoAnalysis:
     """Perform heuristic analysis on a repository without needing an LLM."""
     combined_info = f"{repo.name} {repo.description}"
@@ -745,32 +795,19 @@ def analyze_repo_heuristic(repo: TrendingRepo, readme_raw: Optional[str] = None)
     raw_purpose = repo.description or extract_lead_intro(readme_clean)
     core_purpose = translate_tech_phrase_to_vi(raw_purpose, category, repo.language)
 
-    # Features: extracted from markdown, supplemented with rich synthesis if README exists
+    # Only present features extracted from the README; do not fill gaps with
+    # generic feature claims that may not describe this repository.
     features = extract_features_from_markdown(readme_clean) if readme_clean else []
-    if readme_clean and len(features) < 2:
-        rich_feats = synthesize_rich_features(
-            repo_name=repo.name,
-            category=category,
-            description=repo.description or "",
-            language=repo.language or "",
-            tech_stack=role_info.get("tech_stack", []),
-            topics=[],
-            readme_text=readme_clean,
-        )
-        for rf in rich_feats:
-            if rf not in features:
-                features.append(rf)
-            if len(features) >= 4:
-                break
 
     translated_features = []
     for f in features:
-        translated_features.append(translate_tech_phrase_to_vi(f, category, repo.language))
+        translated_features.append(translate_tech_phrase_to_vi(f, category, repo.language) + " [S1]")
 
     sources, _ = collect_sources(repo, readme_raw)
     research = extract_research(sources)
 
-    # Practical Use Cases (3 distinct concrete scenarios)
+    # These are suggestions for a human to verify, not claims about supported
+    # integrations or measured production impact.
     use_cases = synthesize_practical_use_cases(
         repo_name=repo.name,
         category=category,
@@ -787,24 +824,17 @@ def analyze_repo_heuristic(repo: TrendingRepo, readme_raw: Optional[str] = None)
         tech_stack=role_info.get("tech_stack", []),
         readme_snippet=readme_clean[:2000],
     )
+    use_cases = [
+        "💡 Đề xuất thử nghiệm (suy luận heuristic; chưa được repository xác nhận): " + item
+        for item in use_cases
+    ]
+    use_cases_en = [
+        "Suggested test scenario (heuristic inference; not confirmed by the repository): " + item
+        for item in use_cases_en
+    ]
 
-    # Real-World Impact (Concrete problem solved and impact)
-    real_world_impact = synthesize_real_world_impact(
-        repo_name=repo.name,
-        category=category,
-        description=repo.description or "",
-        language=repo.language or "",
-        tech_stack=role_info.get("tech_stack", []),
-        readme_snippet=readme_clean[:2000],
-    )
-    real_world_impact_en = synthesize_real_world_impact_en(
-        repo_name=repo.name,
-        category=category,
-        description=repo.description or "",
-        language=repo.language or "",
-        tech_stack=role_info.get("tech_stack", []),
-        readme_snippet=readme_clean[:2000],
-    )
+    real_world_impact = "Chưa đủ bằng chứng trong mô tả/README để kết luận tác động thực tế hoặc định lượng mức cải thiện."
+    real_world_impact_en = "The available description/README does not establish real-world impact or quantify improvements."
 
     res = RepoAnalysis(
         **research,
@@ -838,6 +868,7 @@ def analyze_repo_heuristic(repo: TrendingRepo, readme_raw: Optional[str] = None)
         real_world_impact_en=real_world_impact_en,
         use_cases_en=use_cases_en,
     )
+    _add_heuristic_provenance(res, repo, features)
     from src.grounding import sanitize_and_ground_analysis
     return sanitize_and_ground_analysis(res)
 
@@ -1090,13 +1121,28 @@ def analyze_repository(
     watchlist: Optional[Dict[str, List[str]]] = None,
     deep: bool = False,
     model: Optional[str] = None,
+    refresh_cache: bool = False,
 ) -> RepoAnalysis:
     """Analyze a single trending repository using AI or Heuristics."""
     readme_raw = None
+    readme_metadata = None
     if fetch_readme:
-        readme_raw = fetch_repo_readme(repo.owner, repo.repo, use_cache=not deep)
+        readme_result = fetch_repo_readme(
+            repo.owner,
+            repo.repo,
+            use_cache=not deep,
+            refresh=refresh_cache or deep,
+            return_metadata=True,
+        )
+        if isinstance(readme_result, dict) and "content" in readme_result:
+            readme_raw = readme_result.get("content")
+            readme_metadata = {key: value for key, value in readme_result.items() if key != "content"}
+        else:
+            # Preserve compatibility with callers/tests that replace the fetcher
+            # with a function returning plain README text.
+            readme_raw = readme_result
 
-    sources, source_gaps = collect_sources(repo, readme_raw, deep=deep)
+    sources, source_gaps = collect_sources(repo, readme_raw, deep=deep, readme_metadata=readme_metadata)
     research = extract_research(sources)
 
     analysis = None
@@ -1108,16 +1154,26 @@ def analyze_repository(
 
     analysis.research_depth = "deep" if deep else "readme"
     analysis.data_sources = [{key: value for key, value in source.items() if key != "content"} for source in sources]
-    analysis.evidence = research["evidence"]
+    generated_evidence = analysis.evidence if not analysis.engine_used.startswith("ai") else []
+    analysis.evidence = research["evidence"] + generated_evidence
     if not analysis.engine_used.startswith("ai"):
         for topic in ("how_it_works", "practical_examples", "limitations", "adoption_notes", "comparisons"):
             setattr(analysis, topic, research[topic])
         analysis.research_gaps = research["research_gaps"]
+        analysis.research_gaps.extend([
+            "Phân loại lĩnh vực, đối tượng và chuyên ngành là suy luận heuristic từ mô tả/ngôn ngữ, chưa được xác minh bằng source code.",
+            "Các kịch bản ứng dụng là đề xuất thử nghiệm, không xác nhận repository có sẵn các tích hợp được nêu.",
+        ])
     analysis.research_gaps.extend(source_gaps)
     analysis.research_gaps.append("Chưa chạy code hoặc xác minh benchmark; nhận xét dựa trên tài liệu.")
+    if not analysis.engine_used.startswith("ai"):
+        _add_heuristic_provenance(analysis, repo)
+        analysis.grounding_critique.append(
+            "Grounding chỉ phản ánh sự hiện diện của cấu trúc nguồn/trích dẫn; không phải xác minh độc lập tính đúng của nhận định."
+        )
 
     # 1. Compute Velocity Score & Breakout Detection
-    v_score, v_label, v_badge = calculate_velocity(repo.stars_since, repo.stars_total)
+    v_score, v_label, v_badge = calculate_velocity(repo.stars_since, repo.stars_total, repo.timeframe)
     analysis.velocity_score = v_score
     analysis.velocity_label = v_label
     analysis.velocity_badge = v_badge
@@ -1142,6 +1198,7 @@ def analyze_repository(
     mat_level, mat_badge = evaluate_maturity(repo.name, repo.description, readme_raw, repo.stars_total, repo_type=repo_type)
     analysis.maturity_level = mat_level
     analysis.maturity_badge = mat_badge
+    analysis.maturity_signals = collect_maturity_signals(readme_raw, repo_type=repo_type)
 
     # 4. Quick Run / Installation Detection
     analysis.quick_run = extract_quick_run(readme_raw, repo.language, repo_type=repo_type) or ""
@@ -1255,6 +1312,7 @@ def analyze_batch(
     watchlist: Optional[Dict[str, List[str]]] = None,
     deep: bool = False,
     model: Optional[str] = None,
+    refresh_cache: bool = False,
 ) -> List[RepoAnalysis]:
     """Analyze a list of trending repositories."""
     results = []
@@ -1267,6 +1325,7 @@ def analyze_batch(
             watchlist=watchlist,
             deep=deep,
             model=model,
+            refresh_cache=refresh_cache,
         )
         results.append(analysis)
     return results

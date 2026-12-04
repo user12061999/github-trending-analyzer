@@ -79,7 +79,7 @@ def search_github(query, limit=10, mode='all', language='', sort='best-match', s
     return repos, int(data.get('total_count', 0)), bool(data.get('incomplete_results', False))
 
 
-def search_and_analyze(payload, use_ai=False, model=None, watchlist=None):
+def search_and_analyze(payload, use_ai=False, model=None, watchlist=None, refresh_cache=False):
     if not isinstance(payload, dict) or type(payload.get('deep', False)) is not bool:
         raise ValueError('Dữ liệu tìm kiếm không hợp lệ.')
     query, limit = payload.get('query', ''), payload.get('limit', 10)
@@ -109,7 +109,8 @@ def search_and_analyze(payload, use_ai=False, model=None, watchlist=None):
         repos, total, incomplete = search_github(query, limit, payload.get('mode', 'all'), language, sort, scope=scope)
 
     def analyze(repo):
-        result = analyze_repository(repo, deep=payload.get('deep', False), use_ai=use_ai, model=model, watchlist=watchlist)
+        result = analyze_repository(repo, deep=payload.get('deep', False), use_ai=use_ai, model=model,
+                                    watchlist=watchlist, refresh_cache=refresh_cache)
         if source == 'hn':
             hn_pts = getattr(repo, 'hn_points', repo.stars_since)
             hn_cmts = getattr(repo, 'hn_comments', 0)
@@ -203,7 +204,7 @@ def find_similar_repositories(payload: dict) -> dict:
     }
 
 
-def make_handler(use_ai=False, model=None, deep=False):
+def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False):
     page = generate_html_dashboard([], timeframe='search', search_endpoint='/api/search', default_deep=deep).encode()
     slots = threading.BoundedSemaphore(2)
     watchlist = load_watchlist()
@@ -380,7 +381,7 @@ def make_handler(use_ai=False, model=None, deep=False):
                 if not 0 < length <= 4096:
                     raise ValueError('Dữ liệu tìm kiếm quá lớn hoặc trống.')
                 payload = json.loads(self.rfile.read(length))
-                self.send(200, search_and_analyze(payload, use_ai, model, watchlist))
+                self.send(200, search_and_analyze(payload, use_ai, model, watchlist, refresh_cache))
             except (ValueError, TypeError) as exc:
                 self.send(400, {'error': str(exc)})
             except RuntimeError as exc:
@@ -392,8 +393,8 @@ def make_handler(use_ai=False, model=None, deep=False):
     return Handler
 
 
-def serve_dashboard(port=8766, use_ai=False, model=None, deep=False, open_browser=True):
-    server = ThreadingHTTPServer(('127.0.0.1', port), make_handler(use_ai, model, deep))
+def serve_dashboard(port=8766, use_ai=False, model=None, deep=False, open_browser=True, refresh_cache=False):
+    server = ThreadingHTTPServer(('127.0.0.1', port), make_handler(use_ai, model, deep, refresh_cache))
     url = f'http://127.0.0.1:{server.server_port}/'
     print(f'Dashboard tìm kiếm GitHub: {url}\nNhấn Ctrl+C để dừng server.', flush=True)
     if open_browser:

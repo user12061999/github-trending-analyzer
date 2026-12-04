@@ -3,6 +3,7 @@
 import unittest
 from src.maturity import (
     calculate_velocity,
+    collect_maturity_signals,
     evaluate_maturity,
     extract_quick_run,
     extract_tech_stack,
@@ -20,10 +21,18 @@ class TestMaturity(unittest.TestCase):
         self.assertEqual(parse_star_count(None), 0)
 
     def test_calculate_velocity_breakout(self):
-        # Total < 3000 stars, 300 stars today -> Breakout
-        rate, label, badge = calculate_velocity("300", "1,500")
+        # A daily count is preserved and classified as a heuristic estimate.
+        rate, label, badge = calculate_velocity("300", "1,500", "daily")
         self.assertIn("Breakout Star", badge)
-        self.assertEqual(rate, 20.0)
+        self.assertEqual(rate, 300.0)
+        self.assertIn("+300★/ngày", badge)
+
+    def test_calculate_velocity_normalizes_timeframe(self):
+        daily_score, _, _ = calculate_velocity("300", "1,500", "daily")
+        weekly_score, _, weekly_badge = calculate_velocity("300", "1,500", "weekly")
+        self.assertEqual(weekly_score, round(300 / 7, 2))
+        self.assertGreater(daily_score, weekly_score)
+        self.assertIn("+300★/tuần", weekly_badge)
 
     def test_calculate_velocity_established(self):
         # 50k stars, 200 stars today -> Established Giant
@@ -42,7 +51,12 @@ class TestMaturity(unittest.TestCase):
         """
         level, badge = evaluate_maturity("mytool", "Fast production tool", readme, "6,000")
         self.assertEqual(level, "production")
-        self.assertIn("Production Ready", badge)
+        self.assertIn("chưa xác minh", badge)
+        self.assertTrue(collect_maturity_signals(readme))
+
+    def test_missing_or_weak_maturity_evidence_is_unknown(self):
+        self.assertEqual(evaluate_maturity("tool", "Popular project", None, "50000")[0], "unknown")
+        self.assertEqual(evaluate_maturity("tool", "Popular project", "A small tool.", "50000")[0], "unknown")
 
     def test_evaluate_maturity_experimental(self):
         readme = "A toy proof of concept experiment for research purposes only."
