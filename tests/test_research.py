@@ -145,5 +145,28 @@ class TestResearch(unittest.TestCase):
         self.assertIn('paragraph.textContent = text', html)
 
 
+    @patch('src.research.request_text')
+    def test_deep_with_code_context_collects_tree_and_manifests(self, request):
+        request.side_effect = [
+            json.dumps({'default_branch': 'main', 'archived': False, 'license': {'spdx_id': 'MIT'}}),
+            '# Architecture\nDatabase retrieves chunks.',
+            json.dumps({'tree': [
+                {'type': 'blob', 'path': 'pyproject.toml'},
+                {'type': 'blob', 'path': 'src/main.py'},
+                {'type': 'blob', 'path': 'node_modules/pkg/index.js'},
+            ]}),
+            '[project]\nname = "tool"\nversion = "1.0.0"',
+            'def run(): return True',
+        ]
+        sources, gaps = collect_sources(repo(), README, deep=True, include_code_context=True)
+        titles = [s['title'] for s in sources]
+        self.assertIn('Repository file tree', titles)
+        self.assertIn('pyproject.toml', titles)
+        self.assertIn('src/main.py', titles)
+        tree_source = next(s for s in sources if s['title'] == 'Repository file tree')
+        self.assertNotIn('node_modules', tree_source['content'])
+        self.assertEqual(gaps, [])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -97,7 +97,69 @@ def linked_documents(readme, owner, repo, branch='HEAD'):
     return sorted(found, key=priority)[:3]
 
 
-def collect_sources(repo, readme, deep=False, readme_metadata=None):
+PRIORITY_CODE_MANIFESTS = (
+    'pyproject.toml', 'package.json', 'cargo.toml', 'go.mod', 'dockerfile',
+    'docker-compose.yml', 'requirements.txt', 'setup.py', 'cmakelists.txt',
+    'main.py', 'app.py', 'src/main.py', 'src/index.ts', 'src/app.ts', 'main.go', 'src/lib.rs',
+)
+
+
+def collect_code_context_sources(repo, branch='HEAD', start_id=2):
+    """Fetch repository file tree and key manifest/entrypoint files for deep AI analysis."""
+    sources, gaps = [], []
+    fetched_at = datetime.now(timezone.utc).isoformat()
+    tree_url = f'https://api.github.com/repos/{repo.owner}/{repo.repo}/git/trees/{urllib.parse.quote(branch, safe="")}?recursive=1'
+    try:
+        tree_data = json.loads(request_text(tree_url))
+        raw_entries = [
+            item.get('path', '')
+            for item in tree_data.get('tree', [])
+            if item.get('type') == 'blob' and item.get('path')
+        ]
+        ignored_prefixes = ('node_modules/', '.git/', 'dist/', 'build/', 'vendor/', '__pycache__/')
+        filtered = [
+            p for p in raw_entries
+            if not any(p.startswith(pref) or ('/' + pref) in p for pref in ignored_prefixes)
+            and not p.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico', '.lock', '.woff', '.woff2'))
+        ]
+        if filtered:
+            tree_summary = '\n'.join(filtered[:80])
+            if len(filtered) > 80:
+                tree_summary += f'\n... (+{len(filtered) - 80} more files)'
+            sources.append({
+                'id': f'S{start_id}',
+                'title': 'Repository file tree',
+                'url': repo.url,
+                'content': tree_summary,
+                'fetched_at': fetched_at,
+                'freshness': 'fresh',
+            })
+
+        manifest_candidates = []
+        lower_map = {p.lower(): p for p in filtered}
+        for name in PRIORITY_CODE_MANIFESTS:
+            if name in lower_map and lower_map[name] not in manifest_candidates:
+                manifest_candidates.append(lower_map[name])
+        for path in manifest_candidates[:2]:
+            raw_url = f'https://raw.githubusercontent.com/{repo.owner}/{repo.repo}/{urllib.parse.quote(branch, safe="")}/{urllib.parse.quote(path, safe="/")}'
+            try:
+                content = request_text(raw_url)
+                sources.append({
+                    'id': f'S{start_id + len(sources)}',
+                    'title': path,
+                    'url': raw_url,
+                    'content': content[:10000],
+                    'fetched_at': fetched_at,
+                    'freshness': 'fresh',
+                })
+            except Exception as exc:
+                gaps.append(f'Không đọc được file cấu hình {path} ({type(exc).__name__}).')
+    except Exception as exc:
+        gaps.append(f'Không tải được cây thư mục repo ({type(exc).__name__}).')
+    return sources, gaps
+
+
+def collect_sources(repo, readme, deep=False, readme_metadata=None, include_code_context=False):
     sources, gaps = [], []
     fetched_at = datetime.now(timezone.utc).isoformat()
     if readme:
@@ -136,6 +198,10 @@ def collect_sources(repo, readme, deep=False, readme_metadata=None):
             sources.append({'id': f'S{len(sources)+1}', 'title': path, 'url': url, 'content': content[:60000], 'fetched_at': fetched_at, 'freshness': 'fresh'})
         except Exception as exc:
             gaps.append(f'Không đọc được tài liệu {path} ({type(exc).__name__}).')
+    if include_code_context:
+        code_sources, code_gaps = collect_code_context_sources(repo, branch=branch, start_id=len(sources) + 1)
+        sources.extend(code_sources)
+        gaps.extend(code_gaps)
     return sources, gaps
 
 

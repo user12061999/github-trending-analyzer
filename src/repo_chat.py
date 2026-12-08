@@ -202,7 +202,7 @@ def heuristic_search_answer(
         if verdict:
             parts.append(f"**Đánh giá tổng quan:** {verdict}")
         
-        parts.append("*(💡 Mẹo: Bạn có thể bật cờ `--ai` khi khởi động server với khóa GEMINI_API_KEY để trò chuyện và hỏi đáp tự do không giới hạn với mô hình AI chuyên sâu).*")
+        parts.append("*(💡 Mẹo: Bạn có thể bật cờ `--ai` khi khởi động server với khóa DEEPSEEK_API_KEY hoặc GEMINI_API_KEY để trò chuyện và hỏi đáp tự do không giới hạn với mô hình AI chuyên sâu).*")
         return ("\n\n".join(parts), [{"id": "[S1]", "title": "summary"}])
 
     return ("Chưa có đủ tài liệu hoặc dữ liệu phân tích cho repository này. Hãy đảm bảo repository có README hoặc thử tải lại.", [])
@@ -214,14 +214,28 @@ def ask_repo_ai(
     context_text: str,
     gemini_api_key: Optional[str] = None,
     model: Optional[str] = None,
+    provider: Optional[str] = None,
+    deepseek_api_key: Optional[str] = None,
+    openai_api_key: Optional[str] = None,
+    api_key: Optional[str] = None,
+    base_url: Optional[str] = None,
 ) -> Optional[Tuple[str, List[Dict[str, str]]]]:
-    """Ask Gemini a targeted technical question regarding a repository."""
-    key = gemini_api_key or os.environ.get("GEMINI_API_KEY")
+    """Ask DeepSeek, OpenAI, Custom OpenAI-compatible, or Gemini a technical question."""
+    from src.analyzer import call_ai_completion, resolve_ai_provider
+
+    resolved_provider, key, resolved_model = resolve_ai_provider(
+        provider=provider,
+        gemini_api_key=gemini_api_key,
+        deepseek_api_key=deepseek_api_key,
+        openai_api_key=openai_api_key,
+        api_key=api_key,
+        base_url=base_url,
+        model=model,
+    )
     if not key:
         return None
 
-    model = model or os.environ.get("GEMINI_MODEL") or "gemini-3.1-flash-lite"
-    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(model, safe='')}:generateContent"
+    context_limit = 24000 if resolved_provider in ("deepseek", "openai", "custom") else 12000
 
     system_prompt = (
         f"Bạn là chuyên gia tư vấn kỹ thuật mã nguồn mở cấp cao. "
@@ -236,42 +250,31 @@ def ask_repo_ai(
 
     user_prompt = f"""Ngữ cảnh tài liệu về dự án '{full_name}':
 \"\"\"
-{context_text[:12000]}
+{context_text[:context_limit]}
 \"\"\"
 
 Câu hỏi của lập trình viên:
 {question}
 """
 
-    payload = {
-        "contents": [
-            {
-                "parts": [
-                    {"text": f"{system_prompt}\n\n{user_prompt}"}
-                ]
-            }
-        ],
-        "generationConfig": {
-            "temperature": 0.2,
-        }
-    }
-
     try:
-        data = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            endpoint,
-            data=data,
-            headers={"Content-Type": "application/json", "x-goog-api-key": key},
-            method="POST"
+        answer = call_ai_completion(
+            provider=resolved_provider,
+            api_key=key,
+            model=resolved_model,
+            system_instruction=system_prompt,
+            prompt=user_prompt,
+            json_mode=False,
+            temperature=0.2,
+            timeout=60 if resolved_provider in ("deepseek", "openai", "custom") else 45,
+            base_url=base_url,
         )
-        with urllib.request.urlopen(req, timeout=45) as resp:
-            body = resp.read().decode("utf-8")
-            result = json.loads(body)
-            answer = result["candidates"][0]["content"]["parts"][0]["text"].strip()
-            answer = soften_hype_phrases(answer)
-            return answer, [{"id": "[AI]", "title": f"Gemini ({model})"}]
+        answer = soften_hype_phrases(answer)
+        label_map = {"deepseek": "DeepSeek", "openai": "OpenAI", "custom": "Custom AI", "gemini": "Gemini"}
+        provider_label = label_map.get(resolved_provider, resolved_provider.capitalize())
+        return answer, [{"id": "[AI]", "title": f"{provider_label} ({resolved_model})"}]
     except Exception as exc:
-        print(f"⚠️ Repo Q&A AI không hoàn thành ({type(exc).__name__}), chuyển sang trích xuất heuristic.", file=sys.stderr)
+        print(f"⚠️ Repo Q&A AI ({resolved_provider}) không hoàn thành ({type(exc).__name__}): {exc}", file=sys.stderr)
         return None
 
 
@@ -283,6 +286,11 @@ def ask_repo(
     model: Optional[str] = None,
     db_path: Optional[str] = None,
     cached_analysis: Optional[Dict[str, Any]] = None,
+    provider: Optional[str] = None,
+    deepseek_api_key: Optional[str] = None,
+    openai_api_key: Optional[str] = None,
+    api_key: Optional[str] = None,
+    base_url: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Main Q&A interface for a repository."""
     # 1. Fetch analysis from memory/DB or argument
@@ -313,7 +321,7 @@ def ask_repo(
             context_parts.append(f"Lệnh chạy thử: {analysis['quick_run']}")
 
     if readme_text:
-        context_parts.append(f"Nội dung README:\n{readme_text[:6000]}")
+        context_parts.append(f"Nội dung README:\n{readme_text[:12000]}")
 
     full_context = "\n\n".join(context_parts)
 
@@ -323,16 +331,31 @@ def ask_repo(
     engine = "heuristic"
 
     if use_ai:
+        from src.analyzer import resolve_ai_provider
+        resolved_provider, _, resolved_model = resolve_ai_provider(
+            provider=provider,
+            gemini_api_key=gemini_api_key,
+            deepseek_api_key=deepseek_api_key,
+            openai_api_key=openai_api_key,
+            api_key=api_key,
+            base_url=base_url,
+            model=model,
+        )
         ai_res = ask_repo_ai(
             full_name=full_name,
             question=question,
             context_text=full_context,
             gemini_api_key=gemini_api_key,
             model=model,
+            provider=provider,
+            deepseek_api_key=deepseek_api_key,
+            openai_api_key=openai_api_key,
+            api_key=api_key,
+            base_url=base_url,
         )
         if ai_res:
             answer_text, sources = ai_res
-            engine = f"ai (gemini: {model or 'flash-lite'})"
+            engine = f"ai ({resolved_provider}: {resolved_model})"
 
     if not answer_text:
         answer_text, sources = heuristic_search_answer(

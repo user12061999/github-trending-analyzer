@@ -132,7 +132,7 @@ ngoài repository. Nguồn tải thất bại và khoảng trống bằng chứn
 ### Heuristic và AI
 
 Mặc định dùng heuristic: trích nội dung từ tài liệu, có thể giữ tiếng Anh.
-Bật `--ai` để gửi nội dung cho Gemini tổng hợp bằng tiếng Việt. Nếu thiếu
+Bật `--ai` để gửi nội dung cho **DeepSeek** hoặc **Gemini** tổng hợp chuyên sâu bằng tiếng Việt (`--provider deepseek` hoặc `--provider gemini`, mặc định `auto` ưu tiên `DEEPSEEK_API_KEY` nếu có). Nếu thiếu
 key, API lỗi hoặc kết quả sai schema, dùng heuristic và ghi cảnh báo ở terminal.
 Tên engine thực sự dùng được ghi trong kết quả.
 
@@ -185,7 +185,11 @@ lọc CLI như `--alt`, `--match`, `--since`, `--limit` không cấu hình form 
 | Biến | Mục đích |
 |---|---|
 | `GITHUB_TOKEN` | Tùy chọn cho GitHub Search và star history; không làm kết quả trở thành repo private |
-| `GEMINI_API_KEY` | Dùng khi bật `--ai` |
+| `DEEPSEEK_API_KEY` | Dùng khi bật `--ai` với DeepSeek (`deepseek-chat` / `deepseek-reasoner`) |
+| `DEEPSEEK_MODEL` | Chọn model DeepSeek nếu không truyền `--model` (mặc định `deepseek-chat`) |
+| `DEEPSEEK_BASE_URL` | Tùy chọn base URL tương thích OpenAI/DeepSeek (mặc định `https://api.deepseek.com`) |
+| `AI_PROVIDER` | Chọn provider mặc định: `auto`, `deepseek`, `gemini` |
+| `GEMINI_API_KEY` | Dùng khi bật `--ai` với Gemini |
 | `GEMINI_MODEL` | Chọn model nếu không truyền `--model` |
 | `GH_TRENDING_PYTHON` | Chọn interpreter cho launcher `./trending` |
 | `GH_TRENDING_README_CACHE_TTL` | TTL README cache tính bằng giây; mặc định `86400` |

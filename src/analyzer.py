@@ -8,7 +8,7 @@ import urllib.parse
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Tuple
 
 from src.alternatives import detect_commercial_alternative
 from src.fetcher import clean_markdown_for_analysis, fetch_repo_readme
@@ -98,6 +98,7 @@ class RepoAnalysis:
     latest_release: Optional[Dict[str, Any]] = None
     community_pulse: Optional[Dict[str, Any]] = None
     playground: Optional[Dict[str, Any]] = None
+    ai_usage: Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict[str, any]:
         return {
@@ -159,6 +160,7 @@ class RepoAnalysis:
             "latest_release": getattr(self, "latest_release", None),
             "community_pulse": getattr(self, "community_pulse", None),
             "playground": getattr(self, "playground", None),
+            "ai_usage": getattr(self, "ai_usage", None),
         }
 
 
@@ -873,6 +875,253 @@ def analyze_repo_heuristic(repo: TrendingRepo, readme_raw: Optional[str] = None)
     return sanitize_and_ground_analysis(res)
 
 
+class AIProviderError(RuntimeError):
+    """Structured error raised when an external AI provider returns HTTP/API failure."""
+
+    def __init__(self, message: str, status_code: Optional[int] = None, provider: str = ""):
+        super().__init__(message)
+        self.status_code = status_code
+        self.provider = provider
+
+
+def _format_http_ai_error(exc: urllib.error.HTTPError, provider: str, model: str) -> AIProviderError:
+    """Translate HTTP error codes from DeepSeek / OpenAI / Gemini into actionable Vietnamese messages."""
+    code = getattr(exc, "code", None)
+    detail = ""
+    try:
+        raw_err = exc.read().decode("utf-8", errors="replace")
+        err_json = json.loads(raw_err)
+        detail = (
+            (err_json.get("error") or {}).get("message")
+            if isinstance(err_json.get("error"), dict)
+            else str(err_json.get("error") or err_json.get("message") or "")
+        )
+    except Exception:
+        detail = ""
+
+    prov_label = provider.upper() if provider else "AI"
+    if code == 401:
+        msg = f"API key của {prov_label} không hợp lệ hoặc đã hết hạn (HTTP 401). Hãy kiểm tra hoặc thay API key khác."
+    elif code == 402:
+        msg = f"Tài khoản {prov_label} đã hết số dư / credit (HTTP 402). Hãy nạp thêm hoặc đổi API key khác."
+    elif code == 403:
+        msg = f"Không có quyền truy cập {prov_label} hoặc model '{model}' (HTTP 403)."
+    elif code == 404:
+        msg = f"Không tìm thấy model '{model}' hoặc endpoint tại {prov_label} (HTTP 404)."
+    elif code == 429:
+        msg = f"Vượt giới hạn tốc độ gọi API {prov_label} (HTTP 429 Rate Limit). Hãy đợi vài giây rồi thử lại."
+    elif code and code >= 500:
+        msg = f"Máy chủ {prov_label} đang gặp sự cố tạm thời (HTTP {code})."
+    else:
+        msg = f"Lỗi API {prov_label} (HTTP {code or 'unknown'})."
+
+    if detail:
+        msg = f"{msg} Chi tiết: {detail[:180]}"
+    return AIProviderError(msg, status_code=code, provider=provider)
+
+
+def resolve_ai_base_url(provider: str, base_url: Optional[str] = None) -> str:
+    """Resolve REST base URL for DeepSeek, OpenAI, Custom OpenAI-compatible, or Gemini."""
+    if base_url and base_url.strip():
+        return base_url.strip().rstrip("/")
+    if provider == "deepseek":
+        return (os.environ.get("DEEPSEEK_BASE_URL") or "https://api.deepseek.com").rstrip("/")
+    if provider == "openai":
+        return (os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
+    if provider == "custom":
+        return (os.environ.get("AI_BASE_URL") or os.environ.get("OPENAI_BASE_URL") or "https://openrouter.ai/api/v1").rstrip("/")
+    return "https://generativelanguage.googleapis.com"
+
+
+def resolve_ai_provider(
+    provider: Optional[str] = None,
+    gemini_api_key: Optional[str] = None,
+    deepseek_api_key: Optional[str] = None,
+    model: Optional[str] = None,
+    openai_api_key: Optional[str] = None,
+    api_key: Optional[str] = None,
+    base_url: Optional[str] = None,
+) -> Tuple[str, Optional[str], str]:
+    """Resolve active AI provider ('deepseek', 'openai', 'gemini', 'custom'), API key, and model."""
+    raw_provider = (provider or os.environ.get("AI_PROVIDER") or "auto").strip().lower()
+    if raw_provider not in ("auto", "deepseek", "openai", "gemini", "custom"):
+        raw_provider = "auto"
+
+    ds_key = deepseek_api_key or (api_key if raw_provider == "deepseek" else None) or os.environ.get("DEEPSEEK_API_KEY")
+    oa_key = openai_api_key or (api_key if raw_provider == "openai" else None) or os.environ.get("OPENAI_API_KEY")
+    gm_key = gemini_api_key or (api_key if raw_provider == "gemini" else None) or os.environ.get("GEMINI_API_KEY")
+    custom_key = api_key or openai_api_key or deepseek_api_key or os.environ.get("AI_API_KEY") or os.environ.get("OPENAI_API_KEY")
+
+    if raw_provider in ("deepseek", "openai", "gemini", "custom"):
+        resolved_provider = raw_provider
+    else:
+        model_lower = (model or "").strip().lower()
+        if deepseek_api_key:
+            resolved_provider = "deepseek"
+        elif gemini_api_key:
+            resolved_provider = "gemini"
+        elif openai_api_key:
+            resolved_provider = "openai"
+        elif base_url or os.environ.get("AI_BASE_URL"):
+            resolved_provider = "custom"
+        elif "deepseek" in model_lower:
+            resolved_provider = "deepseek"
+        elif "gemini" in model_lower:
+            resolved_provider = "gemini"
+        elif any(model_lower.startswith(p) for p in ("gpt-", "o1", "o3", "o4")):
+            resolved_provider = "openai"
+        elif ds_key:
+            resolved_provider = "deepseek"
+        elif oa_key:
+            resolved_provider = "openai"
+        elif os.environ.get("AI_API_KEY"):
+            resolved_provider = "custom"
+        else:
+            resolved_provider = "gemini"
+
+    if resolved_provider == "deepseek":
+        resolved_model = (model or os.environ.get("DEEPSEEK_MODEL") or "deepseek-chat").strip()
+        return "deepseek", (api_key or ds_key), resolved_model
+    if resolved_provider == "openai":
+        resolved_model = (model or os.environ.get("OPENAI_MODEL") or "gpt-4o-mini").strip()
+        return "openai", (api_key or oa_key), resolved_model
+    if resolved_provider == "custom":
+        resolved_model = (model or os.environ.get("AI_MODEL") or os.environ.get("OPENAI_MODEL") or "gpt-4o-mini").strip()
+        return "custom", custom_key, resolved_model
+
+    resolved_model = (model or os.environ.get("GEMINI_MODEL") or "gemini-3.1-flash-lite").strip()
+    return "gemini", (api_key or gm_key), resolved_model
+
+
+def _extract_json_object_text(raw_text: str) -> str:
+    """Strip markdown code fences and isolate the JSON object returned by an LLM."""
+    text = (raw_text or "").strip()
+    if text.startswith("```json"):
+        text = text[7:]
+    elif text.startswith("```"):
+        text = text[3:]
+    if text.endswith("```"):
+        text = text[:-3]
+    text = text.strip()
+    if text and not text.startswith("{"):
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            text = text[start : end + 1]
+    return text
+
+
+def call_ai_completion_with_usage(
+    provider: str,
+    api_key: str,
+    model: str,
+    system_instruction: str,
+    prompt: str,
+    json_mode: bool = False,
+    temperature: float = 0.25,
+    timeout: int = 60,
+    base_url: Optional[str] = None,
+) -> Tuple[str, Optional[Dict[str, int]]]:
+    """Call DeepSeek / OpenAI / Custom OpenAI-compatible / Gemini REST API and return (text, usage)."""
+    if provider in ("deepseek", "openai", "custom"):
+        resolved_base = resolve_ai_base_url(provider, base_url=base_url)
+        endpoint = resolved_base if resolved_base.endswith("/chat/completions") else f"{resolved_base}/chat/completions"
+        payload: Dict[str, Any] = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_instruction},
+                {"role": "user", "content": prompt},
+            ],
+        }
+        is_reasoning = any(tag in model.lower() for tag in ("reasoner", "o1", "o3", "o4"))
+        if not is_reasoning:
+            payload["temperature"] = temperature
+            if json_mode and provider in ("deepseek", "openai"):
+                payload["response_format"] = {"type": "json_object"}
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        }
+        req_timeout = max(timeout, 90)
+    else:
+        endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(model, safe='')}:generateContent"
+        generation_config: Dict[str, Any] = {"temperature": temperature}
+        if json_mode:
+            generation_config["responseMimeType"] = "application/json"
+        payload = {
+            "contents": [
+                {
+                    "parts": [
+                        {"text": f"{system_instruction}\n\n{prompt}"}
+                    ]
+                }
+            ],
+            "generationConfig": generation_config,
+        }
+        headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
+        req_timeout = timeout
+
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(endpoint, data=data, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=req_timeout) as resp:
+            body = resp.read().decode("utf-8")
+            result = json.loads(body)
+    except urllib.error.HTTPError as exc:
+        raise _format_http_ai_error(exc, provider, model) from exc
+
+    usage: Optional[Dict[str, int]] = None
+    if provider in ("deepseek", "openai", "custom"):
+        raw_usage = result.get("usage")
+        if isinstance(raw_usage, dict):
+            cached = raw_usage.get("prompt_cache_hit_tokens")
+            if cached is None and isinstance(raw_usage.get("prompt_tokens_details"), dict):
+                cached = raw_usage["prompt_tokens_details"].get("cached_tokens")
+            usage = {
+                "prompt_tokens": int(raw_usage.get("prompt_tokens") or 0),
+                "completion_tokens": int(raw_usage.get("completion_tokens") or 0),
+                "total_tokens": int(raw_usage.get("total_tokens") or 0),
+                "cached_tokens": int(cached or 0),
+            }
+        return result["choices"][0]["message"]["content"].strip(), usage
+
+    raw_meta = result.get("usageMetadata")
+    if isinstance(raw_meta, dict):
+        usage = {
+            "prompt_tokens": int(raw_meta.get("promptTokenCount") or 0),
+            "completion_tokens": int(raw_meta.get("candidatesTokenCount") or 0),
+            "total_tokens": int(raw_meta.get("totalTokenCount") or 0),
+            "cached_tokens": int(raw_meta.get("cachedContentTokenCount") or 0),
+        }
+    return result["candidates"][0]["content"]["parts"][0]["text"].strip(), usage
+
+
+def call_ai_completion(
+    provider: str,
+    api_key: str,
+    model: str,
+    system_instruction: str,
+    prompt: str,
+    json_mode: bool = False,
+    temperature: float = 0.25,
+    timeout: int = 60,
+    base_url: Optional[str] = None,
+) -> str:
+    """Call AI completion endpoint and return text response."""
+    text, _ = call_ai_completion_with_usage(
+        provider=provider,
+        api_key=api_key,
+        model=model,
+        system_instruction=system_instruction,
+        prompt=prompt,
+        json_mode=json_mode,
+        temperature=temperature,
+        timeout=timeout,
+        base_url=base_url,
+    )
+    return text
+
+
 def analyze_repo_ai(
     repo: TrendingRepo,
     readme_raw: Optional[str],
@@ -880,15 +1129,39 @@ def analyze_repo_ai(
     openai_api_key: Optional[str] = None,
     sources: Optional[List[dict]] = None,
     model: Optional[str] = None,
+    provider: Optional[str] = None,
+    deepseek_api_key: Optional[str] = None,
+    api_key: Optional[str] = None,
+    base_url: Optional[str] = None,
+    raise_on_error: bool = False,
 ) -> Optional[RepoAnalysis]:
-    """Analyze a repository using an AI model (Gemini or OpenAI compatible) with Dynamic Few-Shot & Self-Critique."""
-    key = gemini_api_key or os.environ.get("GEMINI_API_KEY")
+    """Analyze a repository using DeepSeek, OpenAI, Custom OpenAI-compatible, or Gemini AI."""
+    resolved_provider, key, resolved_model = resolve_ai_provider(
+        provider=provider,
+        gemini_api_key=gemini_api_key,
+        deepseek_api_key=deepseek_api_key,
+        openai_api_key=openai_api_key,
+        api_key=api_key,
+        base_url=base_url,
+        model=model,
+    )
     if not key:
-        print("⚠️ --ai: thiếu GEMINI_API_KEY; chuyển sang trích tài liệu heuristic.", file=sys.stderr)
+        env_map = {
+            "deepseek": "DEEPSEEK_API_KEY",
+            "openai": "OPENAI_API_KEY",
+            "custom": "AI_API_KEY",
+            "gemini": "GEMINI_API_KEY",
+        }
+        missing_var = env_map.get(resolved_provider, "DEEPSEEK_API_KEY")
+        msg = f"Thiếu {missing_var} cho provider {resolved_provider}."
+        if raise_on_error:
+            raise AIProviderError(msg, status_code=400, provider=resolved_provider)
+        print(f"⚠️ --ai: {msg} Chuyển sang trích tài liệu heuristic.", file=sys.stderr)
         return None
 
     sources = sources if sources is not None else collect_sources(repo, readme_raw)[0]
-    readme_snippet = research_context(sources)
+    context_budget = 32000 if resolved_provider in ("deepseek", "openai", "custom") else 20000
+    readme_snippet = research_context(sources, budget=context_budget)
 
     # 1. Dynamic Few-Shot exemplar retrieval
     cat = detect_category(repo.description, repo.language)
@@ -902,15 +1175,15 @@ def analyze_repo_ai(
         "Bạn là một chuyên gia phân tích công nghệ phần mềm và mã nguồn mở cấp cao, "
         "luôn tuân thủ nguyên tắc tự phản biện (self-critique) và bằng chứng xác thực (grounding). "
         "Nhiệm vụ của bạn là phân tích một repository đang thịnh hành trên GitHub Trending, "
-        "giải thích rõ ràng, sắc sảo bằng tiếng Việt cho lập trình viên hiểu chính xác: "
-        "1. Dự án này là gì và giải quyết bài toán cốt lõi nào? "
-        "2. Điểm ăn tiền / tính năng nổi bật nhất là gì? "
-        "3. Dành cho ai và áp dụng trong trường hợp cụ thể nào? "
+        "giải thích rõ ràng, sâu sắc, giàu chi tiết kỹ thuật bằng tiếng Việt cho lập trình viên hiểu chính xác: "
+        "1. Dự án này là gì, cơ chế cốt lõi ra sao và giải quyết bài toán gì? "
+        "2. Điểm ăn tiền / tính năng kỹ thuật nổi bật nhất là gì (nêu tên module/giao thức nếu có)? "
+        "3. Dành cho ai và áp dụng trong 3 bối cảnh cụ thể nào (Doanh nghiệp/Production, Lập trình viên, Tích hợp hệ sinh thái)? "
         "4. Tại sao nó đang trending? "
-        "5. Đánh giá nhanh về mức độ thực dụng. "
+        "5. Đánh giá nhanh về mức độ thực dụng và những gì cần kiểm chứng. "
         "Tuyệt đối không dùng lời khen sáo rỗng hoặc từ ngữ tiếp thị/tuyệt đối hóa nếu không có số liệu benchmark độc lập. "
-        "Giải thích luồng đầu vào → xử lý → đầu ra, các thành phần và vai trò của chúng. "
-        "Đưa 2-3 ví dụ thực tế: bối cảnh, thao tác, kết quả, điều kiện và cách đo hiệu quả. "
+        "Giải thích luồng đầu vào → xử lý → đầu ra, các thành phần kiến trúc và vai trò của chúng. "
+        "Đưa 2-3 ví dụ thực tế: bối cảnh, thao tác/lệnh, kết quả, điều kiện và cách đo hiệu quả. "
         "So sánh chỉ khi nguồn đề cập, nêu trade-off và trường hợp KHÔNG nên dùng. "
         "Phân biệt lời tác giả quảng bá, bằng chứng tài liệu, suy luận và kết quả chưa kiểm chứng. "
         "Mỗi nhận xét kỹ thuật phải dẫn ID nguồn [S1], [S2] và section liên quan. "
@@ -930,112 +1203,107 @@ Tổng sao: {repo.stars_total} (+{repo.stars_since} trong {repo.timeframe})
 Mô tả từ GitHub: {repo.description}
 URL: {repo.url}
 
-Nội dung trích xuất từ README:
+Nội dung trích xuất từ README, cấu trúc code/manifest và tài liệu liên quan:
 \"\"\"
 {readme_snippet}
 \"\"\"
 
-Hãy noi theo tiêu chuẩn khách quan, dẫn chứng nguồn [S1], [S2] và tư duy phản biện sắc bén của ví dụ mẫu trên.
+Hãy noi theo tiêu chuẩn khách quan, dẫn chứng nguồn [S1], [S2] và tư duy phản biện sắc bén của ví dụ mẫu trên để phân tích thật kỹ và thực dụng.
 Trả về JSON đúng cấu trúc sau:
 {{
-  "category": "Tên danh mục công nghệ ngắn gọn (ví dụ: AI & LLM, Developer Tooling, Web Framework...)",
-  "core_purpose": "Tác dụng cốt lõi: 2-3 câu giải thích rõ công cụ này làm gì và giải quyết nỗi đau gì trong thực tế",
-  "key_features": ["Tính năng nổi bật 1", "Tính năng nổi bật 2", "Tính năng nổi bật 3"],
-  "target_audience": "Đối tượng lập trình viên hoặc người dùng nào nên dùng",
-  "use_cases": ["Tình huống sử dụng thực tế 1", "Tình huống sử dụng thực tế 2"],
-  "why_trending": "Tại sao dự án đang hot trong thời gian này",
-  "quick_verdict": "Đánh giá có điều kiện: nên thử khi nào, cần kiểm chứng gì",
+  "category": "Tên danh mục công nghệ ngắn gọn (ví dụ: AI & Machine Learning, Developer Tooling & CLI, Web & Frontend...)",
+  "core_purpose": "Tác dụng cốt lõi: 2-4 câu giải thích rõ công cụ này làm gì, cơ chế chính và giải quyết nỗi đau gì trong thực tế [S1]",
+  "core_purpose_en": "Concise 2-3 sentence English summary of what this project does and what problem it solves [S1]",
+  "key_features": ["Tính năng nổi bật 1 kèm chi tiết kỹ thuật [S1]", "Tính năng nổi bật 2 [S1]", "Tính năng nổi bật 3 [S1]"],
+  "target_audience": "Đối tượng lập trình viên hoặc đội ngũ nào nên dùng",
+  "use_cases": [
+    "🏢 Doanh nghiệp / Production: bối cảnh -> cách triển khai -> giá trị thực tế",
+    "💻 Lập trình viên / Quy trình: tích hợp vào workflow hàng ngày ra sao",
+    "🔗 Tích hợp Hệ sinh thái / API: kết nối với tool, CI/CD hoặc AI agent nào"
+  ],
+  "why_trending": "Tại sao dự án đang hot trong thời gian này (chỉ nêu nếu có căn cứ từ nguồn, hoặc nêu rõ chưa đủ căn cứ ngoài tăng trưởng stars)",
+  "quick_verdict": "Đánh giá có điều kiện: nên thử khi nào, cần kiểm chứng gì trước khi đưa vào production",
   "suitable_major": "Chuyên ngành phù hợp (suy luận có giải thích)",
   "target_roles": "Vai trò và tác vụ cụ thể",
-  "real_world_impact": "Quy trình trước/sau; không bịa số liệu tiết kiệm",
-  "how_it_works": ["Luồng dữ liệu và thành phần kỹ thuật [S1], section"],
-  "practical_examples": ["Bối cảnh → thao tác → đầu ra → cách đánh giá; ghi rõ nếu là đề xuất thử nghiệm"],
-  "limitations": ["Giới hạn, trade-off, trường hợp không phù hợp [S1]"],
-  "adoption_notes": ["Hệ điều hành, dependencies, GPU/API, license, cách tích hợp nếu nguồn xác nhận [S1]"],
+  "real_world_impact": "Quy trình trước/sau khi áp dụng và bài toán thực tế được tháo gỡ; không bịa số liệu tiết kiệm",
+  "how_it_works": ["Luồng dữ liệu đầu vào -> xử lý -> đầu ra và thành phần kỹ thuật [S1], section"],
+  "practical_examples": ["Bối cảnh → thao tác/lệnh → đầu ra → cách đánh giá; ghi rõ nếu là đề xuất thử nghiệm"],
+  "limitations": ["Giới hạn kỹ thuật, trade-off kiến trúc, trường hợp không phù hợp [S1]"],
+  "adoption_notes": ["Hệ điều hành, dependencies, GPU/API key, license, cách tích hợp nếu nguồn xác nhận [S1]"],
   "comparisons": ["Khác biệt có căn cứ so với giải pháp nguồn nhắc tới [S1]"],
-  "research_gaps": ["Câu hỏi chưa thể trả lời từ nguồn"],
+  "research_gaps": ["Câu hỏi kỹ thuật chưa thể trả lời từ nguồn"],
   "architecture_mermaid": "Sơ đồ Mermaid flowchart TD hoặc LR ngắn gọn (5-8 bước) mô tả pipeline từ Input -> Processing -> Output của dự án. Chỉ dùng cú pháp flowchart hợp lệ, quote các node [\"...\"]"
 }}
 """
 
-    model = model or os.environ.get("GEMINI_MODEL") or "gemini-3.1-flash-lite"
-    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(model, safe='')}:generateContent"
-    payload = {
-        "contents": [
-            {
-                "parts": [
-                    {"text": f"{system_instruction}\n\n{prompt}"}
-                ]
-            }
-        ],
-        "generationConfig": {
-            "responseMimeType": "application/json",
-            "temperature": 0.3,
-        }
-    }
-
     try:
-        data = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            endpoint,
-            data=data,
-            headers={"Content-Type": "application/json", "x-goog-api-key": key},
-            method="POST"
+        text_resp, ai_usage = call_ai_completion_with_usage(
+            provider=resolved_provider,
+            api_key=key,
+            model=resolved_model,
+            system_instruction=system_instruction,
+            prompt=prompt,
+            json_mode=True,
+            temperature=0.3 if resolved_provider == "gemini" else 0.25,
+            timeout=90 if resolved_provider in ("deepseek", "openai", "custom") else 60,
+            base_url=base_url,
         )
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            body = resp.read().decode("utf-8")
-            result = json.loads(body)
-            text_resp = result["candidates"][0]["content"]["parts"][0]["text"].strip()
-            # Clean possible markdown wrapping if any
-            if text_resp.startswith("```json"):
-                text_resp = text_resp[7:]
-            if text_resp.startswith("```"):
-                text_resp = text_resp[3:]
-            if text_resp.endswith("```"):
-                text_resp = text_resp[:-3]
-            parsed = json.loads(text_resp.strip())
+        parsed = json.loads(_extract_json_object_text(text_resp))
 
-            if not isinstance(parsed, dict):
-                raise ValueError("AI response must be an object")
-            list_fields = ("key_features", "use_cases", "how_it_works", "practical_examples", "limitations", "adoption_notes", "comparisons", "research_gaps")
-            for field_name in list_fields:
-                value = parsed.get(field_name, [])
-                if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
-                    raise ValueError(f"Invalid list field: {field_name}")
-            for field_name in ("category", "core_purpose", "target_audience", "why_trending", "quick_verdict", "suitable_major", "target_roles", "real_world_impact"):
-                if field_name in parsed and not isinstance(parsed[field_name], str):
-                    raise ValueError(f"Invalid text field: {field_name}")
-            if not parsed.get("core_purpose"):
-                raise ValueError("Missing core_purpose")
-            analysis = RepoAnalysis(
-                **{field_name: parsed.get(field_name, []) for field_name in list_fields if field_name not in ("key_features", "use_cases")},
-                suitable_major=parsed.get("suitable_major", ""),
-                target_roles=parsed.get("target_roles", ""),
-                real_world_impact=parsed.get("real_world_impact", ""),
-                name=repo.name,
-                owner=repo.owner,
-                repo=repo.repo,
-                url=repo.url,
-                language=repo.language,
-                stars_total=repo.stars_total,
-                stars_since=repo.stars_since,
-                timeframe=repo.timeframe,
-                description=repo.description,
-                category=parsed.get("category", detect_category(repo.description, repo.language)),
-                core_purpose=parsed.get("core_purpose", repo.description),
-                key_features=parsed.get("key_features", []),
-                target_audience=parsed.get("target_audience", ""),
-                use_cases=parsed.get("use_cases", []),
-                why_trending=parsed.get("why_trending", ""),
-                quick_verdict=parsed.get("quick_verdict", ""),
-                architecture_mermaid=parsed.get("architecture_mermaid", "").strip() if isinstance(parsed.get("architecture_mermaid"), str) else "",
-                engine_used=f"ai (gemini: {model} | {exemplar_source})",
-                few_shot_source=exemplar_source,
-            )
-            from src.grounding import sanitize_and_ground_analysis
-            return sanitize_and_ground_analysis(analysis)
+        if not isinstance(parsed, dict):
+            raise ValueError("AI response must be an object")
+        list_fields = ("key_features", "use_cases", "how_it_works", "practical_examples", "limitations", "adoption_notes", "comparisons", "research_gaps")
+        for field_name in list_fields:
+            value = parsed.get(field_name, [])
+            if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+                raise ValueError(f"Invalid list field: {field_name}")
+        for field_name in ("category", "core_purpose", "core_purpose_en", "target_audience", "why_trending", "quick_verdict", "suitable_major", "target_roles", "real_world_impact"):
+            if field_name in parsed and not isinstance(parsed[field_name], str):
+                raise ValueError(f"Invalid text field: {field_name}")
+        if not parsed.get("core_purpose"):
+            raise ValueError("Missing core_purpose")
+        en_purpose = (parsed.get("core_purpose_en") or "").strip() or (repo.description or "")
+        analysis = RepoAnalysis(
+            **{field_name: parsed.get(field_name, []) for field_name in list_fields if field_name not in ("key_features", "use_cases")},
+            suitable_major=parsed.get("suitable_major", ""),
+            target_roles=parsed.get("target_roles", ""),
+            real_world_impact=parsed.get("real_world_impact", ""),
+            name=repo.name,
+            owner=repo.owner,
+            repo=repo.repo,
+            url=repo.url,
+            language=repo.language,
+            stars_total=repo.stars_total,
+            stars_since=repo.stars_since,
+            timeframe=repo.timeframe,
+            description=repo.description,
+            category=parsed.get("category", detect_category(repo.description, repo.language)),
+            core_purpose=parsed.get("core_purpose", repo.description),
+            key_features=parsed.get("key_features", []),
+            target_audience=parsed.get("target_audience", ""),
+            use_cases=parsed.get("use_cases", []),
+            why_trending=parsed.get("why_trending", ""),
+            quick_verdict=parsed.get("quick_verdict", ""),
+            architecture_mermaid=parsed.get("architecture_mermaid", "").strip() if isinstance(parsed.get("architecture_mermaid"), str) else "",
+            engine_used=f"ai ({resolved_provider}: {resolved_model} | {exemplar_source})",
+            few_shot_source=exemplar_source,
+            core_purpose_vi=parsed.get("core_purpose", repo.description),
+            core_purpose_en=en_purpose,
+            key_features_vi=parsed.get("key_features", []),
+            key_features_en=parsed.get("key_features_en", []) if isinstance(parsed.get("key_features_en"), list) else [],
+            ai_usage=ai_usage,
+        )
+        from src.grounding import sanitize_and_ground_analysis
+        return sanitize_and_ground_analysis(analysis)
+    except AIProviderError as exc:
+        if raise_on_error:
+            raise
+        print(f"⚠️ {exc} Chuyển sang trích tài liệu heuristic.", file=sys.stderr)
+        return None
     except Exception as exc:
-        print(f"⚠️ AI không hoàn thành ({type(exc).__name__}); chuyển sang trích tài liệu heuristic.", file=sys.stderr)
+        if raise_on_error:
+            raise AIProviderError(f"AI ({resolved_provider}) trả về lỗi hoặc sai định dạng JSON ({type(exc).__name__}).", provider=resolved_provider) from exc
+        print(f"⚠️ AI ({resolved_provider}) không hoàn thành ({type(exc).__name__}); chuyển sang trích tài liệu heuristic.", file=sys.stderr)
         return None
 
 
@@ -1122,6 +1390,12 @@ def analyze_repository(
     deep: bool = False,
     model: Optional[str] = None,
     refresh_cache: bool = False,
+    provider: Optional[str] = None,
+    deepseek_api_key: Optional[str] = None,
+    openai_api_key: Optional[str] = None,
+    api_key: Optional[str] = None,
+    base_url: Optional[str] = None,
+    raise_on_ai_error: bool = False,
 ) -> RepoAnalysis:
     """Analyze a single trending repository using AI or Heuristics."""
     readme_raw = None
@@ -1142,12 +1416,30 @@ def analyze_repository(
             # with a function returning plain README text.
             readme_raw = readme_result
 
-    sources, source_gaps = collect_sources(repo, readme_raw, deep=deep, readme_metadata=readme_metadata)
+    sources, source_gaps = collect_sources(
+        repo,
+        readme_raw,
+        deep=deep,
+        readme_metadata=readme_metadata,
+        include_code_context=bool(use_ai and deep),
+    )
     research = extract_research(sources)
 
     analysis = None
     if use_ai:
-        analysis = analyze_repo_ai(repo, readme_raw, gemini_api_key=gemini_api_key, sources=sources, model=model)
+        analysis = analyze_repo_ai(
+            repo,
+            readme_raw,
+            gemini_api_key=gemini_api_key,
+            openai_api_key=openai_api_key,
+            sources=sources,
+            model=model,
+            provider=provider,
+            deepseek_api_key=deepseek_api_key,
+            api_key=api_key,
+            base_url=base_url,
+            raise_on_error=raise_on_ai_error,
+        )
 
     if not analysis:
         analysis = analyze_repo_heuristic(repo, readme_raw)
@@ -1165,7 +1457,8 @@ def analyze_repository(
             "Các kịch bản ứng dụng là đề xuất thử nghiệm, không xác nhận repository có sẵn các tích hợp được nêu.",
         ])
     analysis.research_gaps.extend(source_gaps)
-    analysis.research_gaps.append("Chưa chạy code hoặc xác minh benchmark; nhận xét dựa trên tài liệu.")
+    if not analysis.engine_used.startswith("ai") or not analysis.research_gaps:
+        analysis.research_gaps.append("Chưa chạy code hoặc xác minh benchmark; nhận xét dựa trên tài liệu.")
     if not analysis.engine_used.startswith("ai"):
         _add_heuristic_provenance(analysis, repo)
         analysis.grounding_critique.append(
@@ -1288,7 +1581,7 @@ def analyze_repository(
 
     # 7. Temporal Trajectory & Historical Memory Lookup
     try:
-        from src.history_db import get_repo_trajectory, save_snapshot
+        from src.history_db import get_repo_trajectory, save_snapshot, save_cached_ai_analysis
         traj = get_repo_trajectory(repo.name)
         analysis.is_new_entry = traj.get("is_new_entry", True)
         analysis.times_seen = traj.get("times_seen", 0) + 1
@@ -1297,7 +1590,19 @@ def analyze_repository(
         analysis.user_status = traj.get("user_status", "unread")
         analysis.user_notes = traj.get("user_notes", "")
         # Save current snapshot to historical SQLite database
-        save_snapshot(analysis.to_dict())
+        as_dict = analysis.to_dict()
+        save_snapshot(as_dict)
+        if analysis.engine_used.startswith("ai"):
+            prov_tag, _, mod_tag = resolve_ai_provider(
+                provider=provider,
+                gemini_api_key=gemini_api_key,
+                deepseek_api_key=deepseek_api_key,
+                openai_api_key=openai_api_key,
+                api_key=api_key,
+                base_url=base_url,
+                model=model,
+            )
+            save_cached_ai_analysis(repo.name, as_dict, provider=prov_tag, model=mod_tag)
     except Exception:
         pass
 
@@ -1313,6 +1618,11 @@ def analyze_batch(
     deep: bool = False,
     model: Optional[str] = None,
     refresh_cache: bool = False,
+    provider: Optional[str] = None,
+    deepseek_api_key: Optional[str] = None,
+    openai_api_key: Optional[str] = None,
+    api_key: Optional[str] = None,
+    base_url: Optional[str] = None,
 ) -> List[RepoAnalysis]:
     """Analyze a list of trending repositories."""
     results = []
@@ -1326,6 +1636,11 @@ def analyze_batch(
             deep=deep,
             model=model,
             refresh_cache=refresh_cache,
+            provider=provider,
+            deepseek_api_key=deepseek_api_key,
+            openai_api_key=openai_api_key,
+            api_key=api_key,
+            base_url=base_url,
         )
         results.append(analysis)
     return results

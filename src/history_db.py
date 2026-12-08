@@ -75,6 +75,15 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             notes TEXT DEFAULT '',
             repo_data TEXT DEFAULT '{}'
         );
+
+        CREATE TABLE IF NOT EXISTS ai_analysis_cache (
+            full_name TEXT PRIMARY KEY,
+            provider TEXT NOT NULL DEFAULT '',
+            model TEXT NOT NULL DEFAULT '',
+            engine_used TEXT NOT NULL DEFAULT '',
+            analysis_json TEXT NOT NULL,
+            cached_at TEXT NOT NULL
+        );
         """)
 
 
@@ -407,5 +416,84 @@ def get_all_bookmarks(db_path: Optional[str] = None) -> Dict[str, Dict[str, Any]
                 "repo_data": repo_data,
             }
         return result
+    finally:
+        conn.close()
+
+
+def save_cached_ai_analysis(
+    full_name: str,
+    repo_dict: Dict[str, Any],
+    provider: str = "",
+    model: str = "",
+    db_path: Optional[str] = None,
+) -> bool:
+    """Persist the latest AI analysis JSON for quick restoration across reloads."""
+    name = (full_name or "").strip()
+    if not name:
+        return False
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    engine_used = str(repo_dict.get("engine_used") or "")
+    payload = json.dumps(repo_dict, ensure_ascii=False)
+    conn = get_connection(db_path)
+    try:
+        with conn:
+            conn.execute("""
+            INSERT INTO ai_analysis_cache (full_name, provider, model, engine_used, analysis_json, cached_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(full_name) DO UPDATE SET
+                provider = excluded.provider,
+                model = excluded.model,
+                engine_used = excluded.engine_used,
+                analysis_json = excluded.analysis_json,
+                cached_at = excluded.cached_at
+            """, (name, provider, model, engine_used, payload, now))
+            return True
+    finally:
+        conn.close()
+
+
+def get_cached_ai_analysis(
+    full_name: str,
+    max_age_seconds: int = 86400,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    db_path: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Retrieve cached AI analysis if present, matching provider/model and within TTL."""
+    name = (full_name or "").strip()
+    if not name:
+        return None
+    conn = get_connection(db_path)
+    try:
+        row = conn.execute(
+            "SELECT provider, model, analysis_json, cached_at FROM ai_analysis_cache WHERE full_name = ?",
+            (name,),
+        ).fetchone()
+        if not row:
+            return None
+        if provider and row["provider"] and row["provider"] != provider:
+            return None
+        if model and row["model"] and row["model"] != model:
+            return None
+        try:
+            cached_dt = datetime.strptime(row["cached_at"], "%Y-%m-%d %H:%M:%S")
+            if (datetime.now() - cached_dt).total_seconds() > max_age_seconds:
+                return None
+        except Exception:
+            return None
+        data = json.loads(row["analysis_json"])
+        if not isinstance(data, dict):
+            return None
+        fb = conn.execute(
+            "SELECT rating, status, notes FROM repo_feedback WHERE full_name = ?",
+            (name,),
+        ).fetchone()
+        if fb:
+            data["user_rating"] = fb["rating"]
+            data["user_status"] = fb["status"]
+            data["user_notes"] = fb["notes"] or ""
+        return data
+    except Exception:
+        return None
     finally:
         conn.close()

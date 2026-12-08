@@ -10,7 +10,7 @@ import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from src.analyzer import analyze_repository
+from src.analyzer import AIProviderError, analyze_repository, resolve_ai_provider
 from src.html_dashboard import generate_html_dashboard
 from src.scraper import TrendingRepo, get_ssl_context, get_trending_repos
 from src.maturity import parse_star_count
@@ -79,9 +79,70 @@ def search_github(query, limit=10, mode='all', language='', sort='best-match', s
     return repos, int(data.get('total_count', 0)), bool(data.get('incomplete_results', False))
 
 
-def search_and_analyze(payload, use_ai=False, model=None, watchlist=None, refresh_cache=False):
+def _resolve_request_ai_options(payload, default_use_ai=False, default_provider=None, default_model=None):
+    """Validate and resolve per-request AI provider/model/key/base_url overrides."""
+    ai_provider = payload.get('ai_provider')
+    ai_model = payload.get('ai_model')
+    ai_api_key = payload.get('ai_api_key')
+    ai_base_url = payload.get('ai_base_url')
+
+    if ai_provider is not None:
+        if not isinstance(ai_provider, str) or ai_provider not in ('server', 'heuristic', 'deepseek', 'openai', 'gemini', 'custom'):
+            raise ValueError('AI provider không hợp lệ.')
+    if ai_model is not None:
+        if not isinstance(ai_model, str) or len(ai_model) > 100 or any(ord(c) < 32 for c in ai_model):
+            raise ValueError('Tên model AI không hợp lệ.')
+        ai_model = ai_model.strip() or None
+    if ai_api_key is not None:
+        if not isinstance(ai_api_key, str) or len(ai_api_key) > 256 or any(ord(c) < 32 for c in ai_api_key):
+            raise ValueError('API key không hợp lệ.')
+        ai_api_key = ai_api_key.strip() or None
+    if ai_base_url is not None:
+        if not isinstance(ai_base_url, str) or len(ai_base_url) > 256 or any(ord(c) < 32 for c in ai_base_url):
+            raise ValueError('Base URL không hợp lệ.')
+        ai_base_url = ai_base_url.strip() or None
+        if ai_base_url and not ai_base_url.startswith(('http://', 'https://')):
+            raise ValueError('Base URL phải bắt đầu bằng http:// hoặc https://.')
+
+    if ai_provider == 'heuristic':
+        req_use_ai = False
+        req_provider = None
+    elif ai_provider in ('deepseek', 'openai', 'gemini', 'custom'):
+        req_use_ai = True
+        req_provider = ai_provider
+    else:
+        req_use_ai = bool(default_use_ai or ai_api_key or ai_base_url)
+        req_provider = default_provider
+
+    req_model = ai_model or default_model
+    return req_use_ai, req_provider, req_model, ai_api_key, ai_base_url
+
+
+def _build_ai_kwargs(req_provider, req_api_key, req_base_url=None):
+    """Build explicit provider/key/base_url kwargs for analyzer & Q&A calls."""
+    kwargs = {}
+    if req_provider:
+        kwargs['provider'] = req_provider
+    if req_base_url:
+        kwargs['base_url'] = req_base_url
+    if req_api_key:
+        if req_provider == 'deepseek' or (not req_provider):
+            kwargs['deepseek_api_key'] = req_api_key
+        elif req_provider == 'gemini':
+            kwargs['gemini_api_key'] = req_api_key
+        elif req_provider == 'openai':
+            kwargs['openai_api_key'] = req_api_key
+        else:
+            kwargs['api_key'] = req_api_key
+    return kwargs
+
+
+def search_and_analyze(payload, use_ai=False, model=None, watchlist=None, refresh_cache=False, provider=None, prefer_ai_cache=False):
     if not isinstance(payload, dict) or type(payload.get('deep', False)) is not bool:
         raise ValueError('Dữ liệu tìm kiếm không hợp lệ.')
+    batch_ai = payload.get('batch_ai')
+    if batch_ai is not None and type(batch_ai) is not bool:
+        raise ValueError('Giá trị batch_ai không hợp lệ.')
     query, limit = payload.get('query', ''), payload.get('limit', 10)
     language, sort = payload.get('language', ''), payload.get('sort', 'best-match')
     scope = payload.get('scope', 'name')
@@ -92,6 +153,15 @@ def search_and_analyze(payload, use_ai=False, model=None, watchlist=None, refres
     source = payload.get('source', 'github')
     if source not in ('github', 'hn'):
         source = 'github'
+
+    req_use_ai, req_provider, req_model, req_api_key, req_base_url = _resolve_request_ai_options(
+        payload, default_use_ai=use_ai, default_provider=provider, default_model=model
+    )
+    if batch_ai is False:
+        req_use_ai = False
+        req_provider = None
+        req_api_key = None
+        req_base_url = None
 
     if source == 'hn':
         repos = get_hn_trending_repos(timeframe=timeframe, limit=limit, query=query.strip() or None)
@@ -108,9 +178,46 @@ def search_and_analyze(payload, use_ai=False, model=None, watchlist=None, refres
         trending = False
         repos, total, incomplete = search_github(query, limit, payload.get('mode', 'all'), language, sort, scope=scope)
 
+    def _restore_cached_ai_if_valid(repo):
+        if not prefer_ai_cache or payload.get('ai_provider') == 'heuristic' or payload.get('deep', False):
+            return None
+        try:
+            from src.history_db import get_cached_ai_analysis
+            cached = get_cached_ai_analysis(
+                repo.name,
+                provider=req_provider if req_use_ai else None,
+                model=req_model if req_use_ai else None,
+            )
+            if cached:
+                cached['stars_total'] = repo.stars_total
+                cached['stars_since'] = repo.stars_since
+                cached['timeframe'] = repo.timeframe
+                return cached
+        except Exception:
+            pass
+        return None
+
     def analyze(repo):
-        result = analyze_repository(repo, deep=payload.get('deep', False), use_ai=use_ai, model=model,
-                                    watchlist=watchlist, refresh_cache=refresh_cache)
+        cached_data = _restore_cached_ai_if_valid(repo)
+        if cached_data:
+            if source == 'hn':
+                hn_pts = getattr(repo, 'hn_points', repo.stars_since)
+                hn_cmts = getattr(repo, 'hn_comments', 0)
+                cached_data['velocity_badge'] = '📰 Hacker News Trend'
+                cached_data['hn_url'] = getattr(repo, 'hn_url', '')
+                cached_data['hn_comments'] = hn_cmts
+                cached_data['hn_points'] = hn_pts
+            elif not trending:
+                cached_data['velocity_score'] = 0
+                cached_data['velocity_badge'] = ''
+                cached_data['velocity_label'] = ''
+                if not cached_data.get('growth'):
+                    cached_data['growth'] = get_star_growth(repo.owner, repo.repo)
+            return cached_data
+
+        ai_kwargs = _build_ai_kwargs(req_provider, req_api_key, req_base_url)
+        result = analyze_repository(repo, deep=payload.get('deep', False), use_ai=req_use_ai, model=req_model,
+                                    watchlist=watchlist, refresh_cache=refresh_cache, **ai_kwargs)
         if source == 'hn':
             hn_pts = getattr(repo, 'hn_points', repo.stars_since)
             hn_cmts = getattr(repo, 'hn_comments', 0)
@@ -137,6 +244,92 @@ def search_and_analyze(payload, use_ai=False, model=None, watchlist=None, refres
             'timeframe': timeframe if (trending or source == 'hn') else 'search',
             'scope': scope if (not trending and source != 'hn') else None,
             'source': source}
+
+def analyze_single_repo(payload, default_model=None, watchlist=None, default_provider='deepseek'):
+    """Run deep AI analysis (DeepSeek/OpenAI/Custom/Gemini) on a single selected repository."""
+    if not isinstance(payload, dict):
+        raise ValueError('Dữ liệu repository không hợp lệ.')
+    full_name = str(payload.get('name') or payload.get('full_name') or '').strip()
+    if not re.match(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$', full_name):
+        raise ValueError('Tên repository phải có dạng owner/repo.')
+    owner, repo_name = full_name.split('/', 1)
+
+    timeframe = payload.get('timeframe', 'daily')
+    if timeframe not in ('daily', 'weekly', 'monthly', 'search'):
+        timeframe = 'daily'
+
+    repo_obj = TrendingRepo(
+        name=full_name,
+        owner=owner,
+        repo=repo_name,
+        url=f'https://github.com/{owner}/{repo_name}',
+        description=str(payload.get('description') or '')[:1000],
+        language=str(payload.get('language') or 'Unknown')[:40],
+        language_color='#8b949e',
+        stars_total=str(payload.get('stars_total') or '0'),
+        forks_total=str(payload.get('forks_total') or '0'),
+        stars_since=str(payload.get('stars_since') or '0'),
+        timeframe=timeframe,
+        topics=[t for t in (payload.get('topics') or []) if isinstance(t, str)][:15],
+    )
+
+    _, req_provider, req_model, req_api_key, req_base_url = _resolve_request_ai_options(
+        payload, default_use_ai=True, default_provider=default_provider, default_model=default_model
+    )
+    if req_provider == 'heuristic' or not req_provider:
+        req_provider = 'deepseek'
+
+    ai_kwargs = _build_ai_kwargs(req_provider, req_api_key, req_base_url)
+    resolved_provider, resolved_key, resolved_model = resolve_ai_provider(
+        provider=req_provider,
+        gemini_api_key=ai_kwargs.get('gemini_api_key'),
+        deepseek_api_key=ai_kwargs.get('deepseek_api_key'),
+        openai_api_key=ai_kwargs.get('openai_api_key'),
+        api_key=req_api_key,
+        base_url=req_base_url,
+        model=req_model,
+    )
+    if not resolved_key:
+        env_map = {
+            'deepseek': 'DEEPSEEK_API_KEY',
+            'openai': 'OPENAI_API_KEY',
+            'custom': 'AI_API_KEY',
+            'gemini': 'GEMINI_API_KEY',
+        }
+        missing_var = env_map.get(resolved_provider, 'DEEPSEEK_API_KEY')
+        raise ValueError(
+            f'Thiếu {missing_var}. Hãy nhập API key vào ⚙️ Tùy chọn -> API Key tạm cho phiên hoặc đặt biến môi trường {missing_var}.'
+        )
+
+    deep_flag = bool(payload.get('deep', True))
+    result = analyze_repository(
+        repo_obj,
+        use_ai=True,
+        deep=deep_flag,
+        model=resolved_model,
+        watchlist=watchlist,
+        refresh_cache=True,
+        raise_on_ai_error=True,
+        **ai_kwargs,
+    )
+    if not getattr(result, 'engine_used', '').startswith('ai'):
+        raise RuntimeError(f'{resolved_provider.upper()} AI không phản hồi hoặc dữ liệu trả về không hợp lệ.')
+
+    data = result.to_dict()
+    if payload.get('hn_points') is not None or payload.get('hn_comments') is not None:
+        hn_pts = payload.get('hn_points', repo_obj.stars_since)
+        hn_cmts = payload.get('hn_comments', 0)
+        data['velocity_badge'] = '📰 Hacker News Trend'
+        data['hn_url'] = payload.get('hn_url', '')
+        data['hn_comments'] = hn_cmts
+        data['hn_points'] = hn_pts
+    elif timeframe == 'search':
+        data['velocity_score'] = 0
+        data['velocity_badge'] = ''
+        data['velocity_label'] = ''
+        data['growth'] = payload.get('growth') or get_star_growth(owner, repo_name)
+    return {'status': 'success', 'result': data}
+
 
 def find_similar_repositories(payload: dict) -> dict:
     full_name = payload.get('full_name', '').strip()
@@ -204,7 +397,7 @@ def find_similar_repositories(payload: dict) -> dict:
     }
 
 
-def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False):
+def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, provider=None):
     page = generate_html_dashboard([], timeframe='search', search_endpoint='/api/search', default_deep=deep).encode()
     slots = threading.BoundedSemaphore(2)
     watchlist = load_watchlist()
@@ -326,11 +519,16 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False):
                     if not full_name or not question:
                         raise ValueError('Thiếu tên repo hoặc câu hỏi.')
                     from src.repo_chat import ask_repo
+                    req_use_ai, req_provider, req_model, req_api_key, req_base_url = _resolve_request_ai_options(
+                        payload, default_use_ai=use_ai, default_provider=provider, default_model=model
+                    )
+                    ai_kwargs = _build_ai_kwargs(req_provider, req_api_key, req_base_url)
                     ans = ask_repo(
                         full_name=full_name,
                         question=question,
-                        use_ai=use_ai,
-                        model=model,
+                        use_ai=req_use_ai,
+                        model=req_model,
+                        **ai_kwargs,
                     )
                     self.send(200, ans)
                 except Exception as exc:
@@ -372,6 +570,29 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False):
                     self.send(400, {'error': str(exc)})
                 return
 
+            if self.path == '/api/analyze-repo':
+                try:
+                    length = int(self.headers.get('Content-Length', '0'))
+                    if not 0 < length <= 8192:
+                        raise ValueError('Dữ liệu yêu cầu không hợp lệ.')
+                    payload = json.loads(self.rfile.read(length))
+                    self.send(200, analyze_single_repo(
+                        payload,
+                        default_model=model,
+                        watchlist=watchlist,
+                        default_provider=provider or 'deepseek',
+                    ))
+                except AIProviderError as exc:
+                    status = exc.status_code if isinstance(exc.status_code, int) and 400 <= exc.status_code < 600 else 502
+                    self.send(status, {'error': str(exc)})
+                except (ValueError, TypeError) as exc:
+                    self.send(400, {'error': str(exc)})
+                except RuntimeError as exc:
+                    self.send(502, {'error': str(exc)})
+                except Exception:
+                    self.send(502, {'error': 'Lỗi khi phân tích bằng AI. Kiểm tra kết nối rồi thử lại.'})
+                return
+
             if self.path != '/api/search':
                 self.send(404, {'error': 'Không tìm thấy.'}); return
             if not slots.acquire(blocking=False):
@@ -381,7 +602,7 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False):
                 if not 0 < length <= 4096:
                     raise ValueError('Dữ liệu tìm kiếm quá lớn hoặc trống.')
                 payload = json.loads(self.rfile.read(length))
-                self.send(200, search_and_analyze(payload, use_ai, model, watchlist, refresh_cache))
+                self.send(200, search_and_analyze(payload, use_ai, model, watchlist, refresh_cache, provider=provider, prefer_ai_cache=True))
             except (ValueError, TypeError) as exc:
                 self.send(400, {'error': str(exc)})
             except RuntimeError as exc:
@@ -393,8 +614,8 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False):
     return Handler
 
 
-def serve_dashboard(port=8766, use_ai=False, model=None, deep=False, open_browser=True, refresh_cache=False):
-    server = ThreadingHTTPServer(('127.0.0.1', port), make_handler(use_ai, model, deep, refresh_cache))
+def serve_dashboard(port=8766, use_ai=False, model=None, deep=False, open_browser=True, refresh_cache=False, provider=None):
+    server = ThreadingHTTPServer(('127.0.0.1', port), make_handler(use_ai, model, deep, refresh_cache, provider=provider))
     url = f'http://127.0.0.1:{server.server_port}/'
     print(f'Dashboard tìm kiếm GitHub: {url}\nNhấn Ctrl+C để dừng server.', flush=True)
     if open_browser:

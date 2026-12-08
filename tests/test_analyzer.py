@@ -327,6 +327,176 @@ class TestAnalyzerEngine(unittest.TestCase):
         self.assertIn("Vấn đề giải quyết", impact)
         self.assertIn("bảo mật", impact.lower())
 
+    def test_resolve_ai_provider_prioritizes_deepseek_and_explicit_overrides(self):
+        import os
+        from src.analyzer import resolve_ai_provider
+
+        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "ds-env-key", "GEMINI_API_KEY": "gm-env-key"}, clear=False):
+            prov, key, model = resolve_ai_provider()
+            self.assertEqual(prov, "deepseek")
+            self.assertEqual(key, "ds-env-key")
+            self.assertEqual(model, "deepseek-chat")
+
+            prov2, key2, model2 = resolve_ai_provider(provider="gemini")
+            self.assertEqual(prov2, "gemini")
+            self.assertEqual(key2, "gm-env-key")
+            self.assertEqual(model2, "gemini-3.1-flash-lite")
+
+            prov3, key3, model3 = resolve_ai_provider(model="deepseek-reasoner")
+            self.assertEqual(prov3, "deepseek")
+            self.assertEqual(key3, "ds-env-key")
+            self.assertEqual(model3, "deepseek-reasoner")
+
+            prov4, key4, _ = resolve_ai_provider(gemini_api_key="explicit-gm")
+            self.assertEqual(prov4, "gemini")
+            self.assertEqual(key4, "explicit-gm")
+
+    @patch("src.few_shot.find_liked_exemplar_from_db", return_value=None)
+    @patch("src.analyzer.urllib.request.urlopen")
+    def test_analyze_repo_ai_deepseek_chat_and_reasoner(self, mock_urlopen, mock_find_db):
+        from src.analyzer import analyze_repo_ai
+
+        ai_json = {
+            "category": "AI & Machine Learning",
+            "core_purpose": "Framework điều phối đa tác tử xử lý luồng tác vụ phức tạp [S1].",
+            "key_features": ["Planner phân tách tác vụ [S1]", "RAG vector retrieval [S1]"],
+            "target_audience": "AI Engineer",
+            "use_cases": ["🏢 Doanh nghiệp: Tự động hóa hỗ trợ kỹ thuật [S1]"],
+            "why_trending": "Tăng trưởng stars; chưa có số liệu độc lập.",
+            "quick_verdict": "Nên thử với bài toán điều phối công cụ.",
+            "suitable_major": "Trí tuệ nhân tạo",
+            "target_roles": "AI Engineer",
+            "real_world_impact": "Giảm thao tác điều phối thủ công [S1].",
+            "how_it_works": ["Nhận prompt -> Planner -> ToolExec -> Output [S1]."],
+            "practical_examples": ["Chạy CLI ví dụ và đo độ trễ [S1]."],
+            "limitations": ["Cần API key LLM ngoài [S1]."],
+            "adoption_notes": ["Cài qua pip install awesome-agent [S1]."],
+            "comparisons": ["Tập trung vào điều phối nhẹ [S1]."],
+            "research_gaps": ["Chưa có benchmark tải cao."],
+        }
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = json.dumps({
+            "choices": [{"message": {"content": "```json\n" + json.dumps(ai_json) + "\n```"}}]
+        }).encode("utf-8")
+        mock_urlopen.return_value.__enter__.return_value = mock_resp
+
+        repo = TrendingRepo(
+            name="cool-team/agent-orchestrator",
+            owner="cool-team",
+            repo="agent-orchestrator",
+            url="https://github.com/cool-team/agent-orchestrator",
+            description="Autonomous multi-agent orchestration framework",
+            language="Python",
+            language_color="#3572A5",
+            stars_total="5200",
+            forks_total="450",
+            stars_since="620",
+            timeframe="daily",
+        )
+
+        # 1. deepseek-chat
+        analysis = analyze_repo_ai(repo, SAMPLE_README, provider="deepseek", deepseek_api_key="ds-test-key")
+        self.assertIsNotNone(analysis)
+        self.assertTrue(analysis.engine_used.startswith("ai (deepseek: deepseek-chat"))
+        self.assertIn("Planner", analysis.how_it_works[0])
+        req = mock_urlopen.call_args.args[0]
+        self.assertEqual(req.full_url, "https://api.deepseek.com/chat/completions")
+        headers_lower = {k.lower(): v for k, v in req.header_items()}
+        self.assertEqual(headers_lower.get("authorization"), "Bearer ds-test-key")
+        sent_body = json.loads(req.data.decode("utf-8"))
+        self.assertEqual(sent_body.get("response_format"), {"type": "json_object"})
+
+        # 2. deepseek-reasoner (omits temperature & response_format for compatibility)
+        analysis_r1 = analyze_repo_ai(repo, SAMPLE_README, provider="deepseek", deepseek_api_key="ds-test-key", model="deepseek-reasoner")
+        self.assertIsNotNone(analysis_r1)
+        self.assertTrue(analysis_r1.engine_used.startswith("ai (deepseek: deepseek-reasoner"))
+        sent_r1 = json.loads(mock_urlopen.call_args.args[0].data.decode("utf-8"))
+        self.assertNotIn("temperature", sent_r1)
+        self.assertNotIn("response_format", sent_r1)
+
+    def test_resolve_ai_provider_openai_and_custom_base_url(self):
+        from src.analyzer import resolve_ai_provider, resolve_ai_base_url
+
+        prov_oa, key_oa, mod_oa = resolve_ai_provider(provider="openai", openai_api_key="sk-oa-test")
+        self.assertEqual(prov_oa, "openai")
+        self.assertEqual(key_oa, "sk-oa-test")
+        self.assertEqual(mod_oa, "gpt-4o-mini")
+        self.assertEqual(resolve_ai_base_url("openai"), "https://api.openai.com/v1")
+
+        prov_cu, key_cu, mod_cu = resolve_ai_provider(
+            provider="custom",
+            api_key="or-test",
+            model="qwen/qwen-2.5-72b-instruct",
+            base_url="https://openrouter.ai/api/v1/",
+        )
+        self.assertEqual(prov_cu, "custom")
+        self.assertEqual(key_cu, "or-test")
+        self.assertEqual(mod_cu, "qwen/qwen-2.5-72b-instruct")
+        self.assertEqual(resolve_ai_base_url("custom", "https://openrouter.ai/api/v1/"), "https://openrouter.ai/api/v1")
+
+    @patch("src.few_shot.find_liked_exemplar_from_db", return_value=None)
+    @patch("src.analyzer.urllib.request.urlopen")
+    def test_analyze_repo_ai_tracks_usage_and_http_errors(self, mock_urlopen, mock_find_db):
+        import io
+        import urllib.error
+        from src.analyzer import AIProviderError, analyze_repo_ai
+
+        ai_json = {
+            "category": "AI & Machine Learning",
+            "core_purpose": "Điều phối đa tác tử [S1].",
+            "core_purpose_en": "Multi-agent orchestration engine [S1].",
+            "key_features": ["Planner [S1]"],
+            "target_audience": "AI Engineer",
+            "use_cases": ["🏢 Enterprise [S1]"],
+            "why_trending": "Stars growth",
+            "quick_verdict": "Try in staging",
+            "how_it_works": ["Query -> Planner -> Output [S1]"],
+            "practical_examples": ["Run demo CLI and check latency [S1]"],
+            "limitations": ["Needs API key [S1]"],
+            "research_gaps": ["Needs load test"],
+        }
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = json.dumps({
+            "choices": [{"message": {"content": json.dumps(ai_json)}}],
+            "usage": {
+                "prompt_tokens": 1200,
+                "completion_tokens": 350,
+                "total_tokens": 1550,
+                "prompt_cache_hit_tokens": 400,
+            },
+        }).encode("utf-8")
+        mock_urlopen.return_value.__enter__.return_value = mock_resp
+
+        repo = TrendingRepo(
+            name="cool-team/agent-orchestrator",
+            owner="cool-team",
+            repo="agent-orchestrator",
+            url="https://github.com/cool-team/agent-orchestrator",
+            description="Agent runner",
+            language="Python",
+            language_color="#3572A5",
+            stars_total="100",
+            forks_total="10",
+            stars_since="20",
+            timeframe="daily",
+        )
+        analysis = analyze_repo_ai(repo, SAMPLE_README, provider="custom", api_key="or-key", model="qwen-72b", base_url="https://openrouter.ai/api/v1")
+        self.assertIsNotNone(analysis)
+        self.assertEqual(analysis.ai_usage["total_tokens"], 1550)
+        self.assertEqual(analysis.ai_usage["cached_tokens"], 400)
+        self.assertEqual(analysis.core_purpose_en, "Multi-agent orchestration engine [S1].")
+        self.assertEqual(mock_urlopen.call_args.args[0].full_url, "https://openrouter.ai/api/v1/chat/completions")
+
+        # HTTP 402 insufficient credit error surfaced when raise_on_error=True
+        err_body = io.BytesIO(json.dumps({"error": {"message": "Insufficient Balance"}}).encode("utf-8"))
+        mock_urlopen.side_effect = urllib.error.HTTPError(
+            "https://api.deepseek.com/chat/completions", 402, "Payment Required", {}, err_body
+        )
+        with self.assertRaises(AIProviderError) as ctx:
+            analyze_repo_ai(repo, SAMPLE_README, provider="deepseek", deepseek_api_key="ds-key", raise_on_error=True)
+        self.assertEqual(ctx.exception.status_code, 402)
+        self.assertIn("402", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

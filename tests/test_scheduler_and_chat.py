@@ -56,6 +56,29 @@ class TestRepoChat(unittest.TestCase):
         self.assertIn("câu trả lời từ AI", res["answer"])
         self.assertTrue(res["engine_used"].startswith("ai"))
 
+    @patch("src.repo_chat.fetch_repo_readme", return_value="# Cool Tool\nSupports local Docker sandbox.")
+    @patch("src.analyzer.urllib.request.urlopen")
+    def test_ask_repo_with_deepseek(self, mock_urlopen, mock_fetch):
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = json.dumps({
+            "choices": [{"message": {"content": "Có thể chạy local qua Docker [S1]."}}]
+        }).encode("utf-8")
+        mock_urlopen.return_value.__enter__.return_value = mock_resp
+
+        res = ask_repo(
+            "cool/agent-runner",
+            "Chạy local được không?",
+            use_ai=True,
+            provider="deepseek",
+            deepseek_api_key="ds-chat-key",
+            cached_analysis=self.mock_analysis,
+        )
+        self.assertIn("Docker [S1]", res["answer"])
+        self.assertEqual(res["engine_used"], "ai (deepseek: deepseek-chat)")
+        self.assertEqual(res["sources"][0]["title"], "DeepSeek (deepseek-chat)")
+        req = mock_urlopen.call_args.args[0]
+        self.assertEqual(req.full_url, "https://api.deepseek.com/chat/completions")
+
 
 class TestScheduler(unittest.TestCase):
 

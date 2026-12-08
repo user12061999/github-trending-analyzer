@@ -250,6 +250,149 @@ class TestGitHubSearch(unittest.TestCase):
         self.assertIn('generateClientPlayground', html)
         self.assertIn('btnPlayground', html)
 
+    @patch('src.search_server.analyze_repository')
+    @patch('src.search_server.get_trending_repos')
+    def test_search_and_analyze_passes_deepseek_overrides(self, trending, analyze):
+        trending.return_value = [
+            TrendingRepo('t/ds', 't', 'ds', 'https://github.com/t/ds', 'Tool', 'Python', '#fff', '100', '0', '10', 'daily')
+        ]
+        analyze.return_value = RepoAnalysis('t/ds', 't', 'ds', 'https://github.com/t/ds', 'Python', '100', '10', 'daily', 'Tool', 'AI', 'Tool')
+        search_and_analyze({
+            'query': '',
+            'limit': 1,
+            'ai_provider': 'deepseek',
+            'ai_model': 'deepseek-reasoner',
+            'ai_api_key': 'sk-ds-session',
+        })
+        kw = analyze.call_args.kwargs
+        self.assertTrue(kw['use_ai'])
+        self.assertEqual(kw['provider'], 'deepseek')
+        self.assertEqual(kw['model'], 'deepseek-reasoner')
+        self.assertEqual(kw['deepseek_api_key'], 'sk-ds-session')
+
+        with self.assertRaises(ValueError):
+            search_and_analyze({'query': '', 'ai_provider': 'invalid-provider'})
+
+    def test_dashboard_has_ai_provider_selector(self):
+        html = generate_html_dashboard([], search_endpoint='/api/search')
+        self.assertIn('id="aiProvider"', html)
+        self.assertIn('deepseek:deepseek-chat', html)
+        self.assertIn('deepseek:deepseek-reasoner', html)
+        self.assertIn('id="aiApiKey"', html)
+        self.assertIn('getSelectedAiOptions', html)
+
+    @patch('src.search_server.analyze_repository')
+    def test_analyze_single_repo_with_deepseek(self, analyze):
+        import os
+        from src.search_server import analyze_single_repo
+
+        with self.assertRaises(ValueError):
+            analyze_single_repo({'name': 'invalid name/bad'})
+
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(ValueError):
+                analyze_single_repo({'name': 'team/tool', 'ai_provider': 'deepseek'})
+
+        analyze.return_value = RepoAnalysis(
+            'team/tool', 'team', 'tool', 'https://github.com/team/tool',
+            'Python', '500', '10', 'daily', 'Desc', 'AI', 'DeepSeek purpose',
+            engine_used='ai (deepseek: deepseek-chat | curated)',
+        )
+        res = analyze_single_repo({
+            'name': 'team/tool',
+            'description': 'Desc',
+            'language': 'Python',
+            'stars_total': '500',
+            'stars_since': '10',
+            'timeframe': 'daily',
+            'ai_provider': 'deepseek',
+            'ai_model': 'deepseek-chat',
+            'ai_api_key': 'sk-single-ds',
+        })
+        self.assertEqual(res['status'], 'success')
+        self.assertEqual(res['result']['core_purpose'], 'DeepSeek purpose')
+        kw = analyze.call_args.kwargs
+        self.assertTrue(kw['use_ai'])
+        self.assertTrue(kw['deep'])
+        self.assertEqual(kw['provider'], 'deepseek')
+        self.assertEqual(kw['deepseek_api_key'], 'sk-single-ds')
+
+        analyze.return_value = RepoAnalysis(
+            'team/tool', 'team', 'tool', 'https://github.com/team/tool',
+            'Python', '500', '10', 'daily', 'Desc', 'AI', 'Fallback',
+            engine_used='heuristic',
+        )
+        with self.assertRaises(RuntimeError):
+            analyze_single_repo({'name': 'team/tool', 'ai_api_key': 'sk-single-ds'})
+
+    def test_dashboard_has_per_card_deepseek_button(self):
+        html = generate_html_dashboard([], search_endpoint='/api/search')
+        self.assertIn('btn-deepseek', html)
+        self.assertIn('/api/analyze-repo', html)
+        self.assertIn('btnDeepSeek', html)
+        self.assertIn('aiBaseUrl', html)
+        self.assertIn('sessionStorage', html)
+        self.assertIn('exportSingleRepoMarkdown', html)
+
+    def test_ai_analysis_cache_roundtrip_and_restore(self):
+        import tempfile
+        from src.history_db import save_cached_ai_analysis, get_cached_ai_analysis
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = f"{tmpdir}/hist.db"
+            sample = {
+                'name': 'cached/repo',
+                'core_purpose': 'Cached DeepSeek analysis',
+                'engine_used': 'ai (deepseek: deepseek-chat | curated)',
+            }
+            save_cached_ai_analysis('cached/repo', sample, provider='deepseek', model='deepseek-chat', db_path=db_path)
+            loaded = get_cached_ai_analysis('cached/repo', db_path=db_path)
+            self.assertIsNotNone(loaded)
+            self.assertEqual(loaded['core_purpose'], 'Cached DeepSeek analysis')
+            self.assertIsNone(get_cached_ai_analysis('cached/repo', provider='gemini', db_path=db_path))
+
+    @patch('src.search_server.analyze_repository')
+    def test_analyze_single_repo_with_custom_provider_and_base_url(self, analyze):
+        from src.search_server import analyze_single_repo
+        analyze.return_value = RepoAnalysis(
+            'team/tool', 'team', 'tool', 'https://github.com/team/tool',
+            'Python', '500', '10', 'daily', 'Desc', 'AI', 'OpenRouter purpose',
+            engine_used='ai (custom: qwen-72b | curated)',
+        )
+        res = analyze_single_repo({
+            'name': 'team/tool',
+            'ai_provider': 'custom',
+            'ai_model': 'qwen-72b',
+            'ai_base_url': 'https://openrouter.ai/api/v1',
+            'ai_api_key': 'sk-or-test',
+        })
+        self.assertEqual(res['status'], 'success')
+        kw = analyze.call_args.kwargs
+        self.assertEqual(kw['provider'], 'custom')
+        self.assertEqual(kw['base_url'], 'https://openrouter.ai/api/v1')
+        self.assertEqual(kw['api_key'], 'sk-or-test')
+
+    @patch('src.search_server.analyze_repository')
+    @patch('src.search_server.get_trending_repos')
+    def test_search_disables_batch_ai_when_batch_ai_false(self, trending, analyze):
+        trending.return_value = [
+            TrendingRepo('t/ds', 't', 'ds', 'https://github.com/t/ds', 'Tool', 'Python', '#fff', '100', '0', '10', 'daily')
+        ]
+        analyze.return_value = RepoAnalysis('t/ds', 't', 'ds', 'https://github.com/t/ds', 'Python', '100', '10', 'daily', 'Tool', 'AI', 'Tool')
+        search_and_analyze({
+            'query': '',
+            'limit': 1,
+            'batch_ai': False,
+            'ai_provider': 'deepseek',
+            'ai_api_key': 'sk-ds-session',
+        }, use_ai=True)
+        kw = analyze.call_args.kwargs
+        self.assertFalse(kw['use_ai'])
+        self.assertNotIn('deepseek_api_key', kw)
+
+        html = generate_html_dashboard([], search_endpoint='/api/search')
+        self.assertIn('id="batchAiSearch"', html)
+        self.assertIn('batch_ai: useBatchAi', html)
+
 
 
 if __name__ == '__main__':

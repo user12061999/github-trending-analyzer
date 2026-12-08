@@ -83,6 +83,7 @@ def run_scheduled_job(
     webhook_url: Optional[str] = None,
     watchlist_path: Optional[str] = None,
     refresh_cache: bool = False,
+    provider: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Execute a complete automated analysis run and generate persistent reports."""
     now = datetime.now()
@@ -111,6 +112,7 @@ def run_scheduled_job(
         deep=deep,
         model=model,
         refresh_cache=refresh_cache,
+        provider=provider,
     )
 
     # 4. Detect Highlights

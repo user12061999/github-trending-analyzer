@@ -21,7 +21,7 @@ Tạo bản ZIP mã nguồn: `python3 scripts/package_release.py` (đầu ra tro
 - 📚 **Cơ sở tri thức tự tiến hóa (Dynamic Knowledge Base):** Tự động nhận diện và nạp thêm các sản phẩm thương mại mới vào từ điển tri thức nội bộ mỗi khi quét qua repo mới.
 - 🧠 **Bộ máy phân tích tác dụng kép (Dual Engine):**
   - **Heuristic Engine (Mặc định):** Tự động phân tích cấu trúc README, trích xuất tính năng, chuyên ngành phù hợp, bài toán thực tế và phân loại tự động mà không cần API key.
-  - **AI Engine (Gemini / LLM):** Kích hoạt bằng cờ `--ai` để sinh bản phân tích tiếng Việt chuyên sâu, mượt mà và sắc sảo.
+  - **AI Engine (DeepSeek / Gemini):** Kích hoạt bằng cờ `--ai` (hoặc `--provider deepseek` / `--provider gemini`) để sinh bản phân tích tiếng Việt chuyên sâu, giàu chi tiết kiến trúc và kịch bản ứng dụng thực tế.
 - 🎨 **Giao diện đa dạng:**
   - **Terminal Card View:** Hiển thị thẻ bo viền màu sắc ANSI đẹp mắt với đầy đủ huy hiệu trạng thái.
   - **Interactive Mode (`-i`):** Menu tương tác chọn repo xem chi tiết hoặc mở thẳng trên trình duyệt.
@@ -113,7 +113,21 @@ Trong chế độ này, bạn có thể:
 ./trending --since weekly --watchlist -o weekly_report.md
 ```
 
-### 10. Phân tích bằng AI (Tuỳ chọn nâng cao)
+### 10. Phân tích bằng AI chuyên sâu (DeepSeek & Gemini)
+Hỗ trợ cả **DeepSeek API** (`deepseek-chat`, `deepseek-reasoner`) và **Google Gemini API** để phân tích sâu kiến trúc, luồng dữ liệu, kịch bản ứng dụng và hỏi đáp:
+```bash
+# Cách 1: Dùng DeepSeek API (khuyên dùng để phân tích kỹ thuật chuyên sâu)
+export DEEPSEEK_API_KEY="your_deepseek_api_key"
+./trending --ai --provider deepseek --deep --limit 5
+
+# Hoặc truyền trực tiếp API key & chọn model DeepSeek Reasoner (R1):
+./trending --deepseek-key "sk-..." --model deepseek-reasoner --limit 5
+
+# Hoặc bật Web Dashboard với DeepSeek:
+./trending --serve --ai --provider deepseek
+
+# Hoặc truyền trực tiếp trong Dashboard: mở ⚙️ Tùy chọn -> chọn DeepSeek AI & dán API key phiên
+```
 Nếu bạn có `GEMINI_API_KEY`, bạn có thể xuất biến môi trường hoặc truyền trực tiếp:
 ```bash
 export GEMINI_API_KEY="your_api_key_here"

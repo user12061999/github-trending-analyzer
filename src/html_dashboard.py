@@ -642,6 +642,67 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             background: rgba(88, 166, 255, 0.2);
             color: #fff;
         }}
+        .btn-deepseek {{
+            background: linear-gradient(135deg, rgba(139, 92, 246, 0.16), rgba(56, 189, 248, 0.16));
+            border: 1px solid #8b5cf6;
+            color: #d8b4fe;
+            border-radius: 4px;
+            padding: 3px 9px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }}
+        .btn-deepseek:hover:not(:disabled) {{
+            background: linear-gradient(135deg, rgba(139, 92, 246, 0.34), rgba(56, 189, 248, 0.28));
+            color: #fff;
+            border-color: #a78bfa;
+        }}
+        .btn-deepseek.done {{
+            background: rgba(16, 185, 129, 0.14);
+            border-color: rgba(16, 185, 129, 0.65);
+            color: #6ee7b7;
+        }}
+        .btn-deepseek:disabled {{
+            opacity: 0.72;
+            cursor: wait;
+        }}
+        .tag-ai-deepseek {{
+            background: rgba(139, 92, 246, 0.18);
+            border: 1px solid rgba(167, 139, 250, 0.45);
+            color: #ddd6fe;
+        }}
+        .deepseek-status-box {{
+            display: none;
+            margin-bottom: 10px;
+            padding: 8px 10px;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            background: rgba(248, 81, 73, 0.1);
+            border: 1px solid rgba(248, 81, 73, 0.4);
+            color: #ffa198;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+        }}
+        .btn-enter-ds-key {{
+            background: rgba(139, 92, 246, 0.22);
+            border: 1px solid #a78bfa;
+            color: #ede9fe;
+            border-radius: 4px;
+            padding: 3px 8px;
+            font-size: 0.76rem;
+            font-weight: 600;
+            cursor: pointer;
+        }}
+        .btn-enter-ds-key:hover {{
+            background: rgba(139, 92, 246, 0.4);
+            color: #fff;
+        }}
 
         .section-title {{
             font-size: 0.8rem;
@@ -2581,10 +2642,44 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                             <label id="lblResultLimit" for="resultLimit">Số lượng project</label>
                             <input type="number" id="resultLimit" min="1" max="30" step="1" value="10" required onchange="updateAdvancedBadge();">
                         </div>
+                        <div class="advanced-field" {'hidden' if not search_endpoint else ''}>
+                            <label id="lblAiProvider" for="aiProvider">Bộ máy phân tích (AI / DeepSeek / Tuỳ chỉnh)</label>
+                            <select id="aiProvider" onchange="onAiProviderChange(); updateAdvancedBadge();">
+                                <option id="optAiServer" value="server">Mặc định server</option>
+                                <option id="optAiDeepSeekChat" value="deepseek:deepseek-chat">🚀 DeepSeek AI (deepseek-chat)</option>
+                                <option id="optAiDeepSeekReasoner" value="deepseek:deepseek-reasoner">🧠 DeepSeek Reasoner (R1)</option>
+                                <option id="optAiOpenAiMini" value="openai:gpt-4o-mini">🤖 OpenAI (gpt-4o-mini)</option>
+                                <option id="optAiOpenAi4o" value="openai:gpt-4o">✨ OpenAI (gpt-4o)</option>
+                                <option id="optAiGemini" value="gemini:gemini-3.1-flash-lite">💎 Gemini AI</option>
+                                <option id="optAiCustom" value="custom">🔌 API Khác / Custom (OpenRouter, Groq, Ollama...)</option>
+                                <option id="optAiHeuristic" value="heuristic">⚡ Chỉ Heuristic (Không AI)</option>
+                            </select>
+                        </div>
+                        <div class="advanced-field" {'hidden' if not search_endpoint else ''}>
+                            <label id="lblAiApiKey" for="aiApiKey">API Key tạm cho phiên (Lưu sessionStorage)</label>
+                            <div style="display:flex; gap:6px; align-items:center;">
+                                <input type="password" id="aiApiKey" placeholder="Dùng DEEPSEEK_API_KEY / API key môi trường nếu trống" maxlength="256" autocomplete="off" style="flex:1;" oninput="saveSessionAiSettings(); updateAdvancedBadge();">
+                                <button type="button" id="clearAiKeyBtn" class="btn-reset-options" style="padding:6px 9px; font-size:0.75rem;" title="Xoá API Key phiên" onclick="clearSessionAiKey()">✕</button>
+                            </div>
+                        </div>
+                        <div id="aiCustomBaseField" class="advanced-field" style="display:none;" {'hidden' if not search_endpoint else ''}>
+                            <label id="lblAiBaseUrl" for="aiBaseUrl">Base URL (OpenAI-compatible)</label>
+                            <input type="text" id="aiBaseUrl" placeholder="https://openrouter.ai/api/v1" maxlength="256" autocomplete="off" oninput="saveSessionAiSettings(); updateAdvancedBadge();">
+                        </div>
+                        <div id="aiCustomModelField" class="advanced-field" style="display:none;" {'hidden' if not search_endpoint else ''}>
+                            <label id="lblAiCustomModel" for="aiCustomModel">Tên Model tuỳ chỉnh</label>
+                            <input type="text" id="aiCustomModel" placeholder="Ví dụ: qwen/qwen-2.5-72b-instruct" maxlength="100" autocomplete="off" oninput="saveSessionAiSettings(); updateAdvancedBadge();">
+                        </div>
                         <div class="advanced-field" style="justify-content: flex-end; padding-bottom: 4px;" {'hidden' if not search_endpoint else ''}>
                             <label id="lblDeepContainer" class="checkbox-filter" style="margin: 0;">
                                 <input id="deepResearch" type="checkbox" {'checked' if default_deep else ''} onchange="updateAdvancedBadge();">
                                 <span id="lblDeepText">Phân tích sâu (chậm hơn)</span>
+                            </label>
+                        </div>
+                        <div class="advanced-field" style="justify-content: flex-end; padding-bottom: 4px;" {'hidden' if not search_endpoint else ''}>
+                            <label id="lblBatchAiContainer" class="checkbox-filter" style="margin: 0;">
+                                <input id="batchAiSearch" type="checkbox" onchange="updateAdvancedBadge();">
+                                <span id="lblBatchAiText">Dùng AI cho cả danh sách tìm kiếm (tốn token)</span>
                             </label>
                         </div>
                     </div>
@@ -2866,6 +2961,20 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 optPeriodWeekly: "Tuần này",
                 optPeriodMonthly: "Tháng này",
                 lblDeepText: "Phân tích sâu (chậm hơn)",
+                lblBatchAiText: "Dùng AI cho cả danh sách tìm kiếm (tốn token)",
+                lblAiProvider: "AI & API Key (Dùng cho nút từng thẻ & Q&A)",
+                optAiServer: "Mặc định server",
+                optAiDeepSeekChat: "🚀 DeepSeek AI (deepseek-chat)",
+                optAiDeepSeekReasoner: "🧠 DeepSeek Reasoner (R1)",
+                optAiOpenAiMini: "🤖 OpenAI (gpt-4o-mini)",
+                optAiOpenAi4o: "✨ OpenAI (gpt-4o)",
+                optAiGemini: "💎 Gemini AI",
+                optAiCustom: "🔌 API Khác / Custom (OpenRouter, Groq, Ollama...)",
+                optAiHeuristic: "⚡ Chỉ Heuristic (Không AI)",
+                lblAiApiKey: "API Key tạm cho phiên (Lưu sessionStorage)",
+                aiApiKeyPlaceholder: "Dùng DEEPSEEK_API_KEY / API key môi trường nếu trống",
+                lblAiBaseUrl: "Base URL (OpenAI-compatible)",
+                lblAiCustomModel: "Tên Model tuỳ chỉnh",
                 searchBtn: "🔍 Tìm kiếm",
                 searchBtnSearching: "Đang tìm kiếm…",
                 resetBtn: "Xóa bộ lọc",
@@ -3001,6 +3110,15 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 chatEmptyAns: "Không có câu trả lời.",
                 chatError: "❌ Lỗi khi hỏi đáp: ",
                 chatBtnText: "💬 Hỏi đáp",
+                btnDeepSeek: "🧠 Phân tích DeepSeek",
+                btnDeepSeekTitle: "Chỉ phân tích sâu dự án này bằng AI đang chọn (mặc định DeepSeek)",
+                btnDeepSeekLoading: "⏳ Đang phân tích AI...",
+                btnDeepSeekDone: "🧠 Phân tích lại (AI)",
+                tagAiDeepSeek: "🧠 DeepSeek AI",
+                tagAiCustom: "🤖 AI Phân tích",
+                btnEnterDsKey: "🔑 Đổi / Nhập API Key",
+                btnExportMd: "📥 Markdown",
+                btnExportMdTitle: "Tải báo cáo Markdown cho riêng dự án này",
                 copyBtn: "Copy",
                 copiedBtn: "✓ Đã copy!",
                 viewOnGithub: "Mở GitHub ↗",
@@ -3117,6 +3235,20 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 optPeriodWeekly: "This Week",
                 optPeriodMonthly: "This Month",
                 lblDeepText: "Deep analysis (slower)",
+                lblBatchAiText: "Batch AI on all search results (uses tokens)",
+                lblAiProvider: "AI & API Key (For card button & Q&A)",
+                optAiServer: "Server Default",
+                optAiDeepSeekChat: "🚀 DeepSeek AI (deepseek-chat)",
+                optAiDeepSeekReasoner: "🧠 DeepSeek Reasoner (R1)",
+                optAiOpenAiMini: "🤖 OpenAI (gpt-4o-mini)",
+                optAiOpenAi4o: "✨ OpenAI (gpt-4o)",
+                optAiGemini: "💎 Gemini AI",
+                optAiCustom: "🔌 Custom API (OpenRouter, Groq, Ollama...)",
+                optAiHeuristic: "⚡ Heuristic Only (No AI)",
+                lblAiApiKey: "Session API Key (sessionStorage)",
+                aiApiKeyPlaceholder: "Uses env API key if blank",
+                lblAiBaseUrl: "Base URL (OpenAI-compatible)",
+                lblAiCustomModel: "Custom Model Name",
                 searchBtn: "🔍 Search",
                 searchBtnSearching: "Searching…",
                 resetBtn: "Reset filters",
@@ -3252,6 +3384,15 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 chatEmptyAns: "No answer found.",
                 chatError: "❌ Q&A error: ",
                 chatBtnText: "💬 Q&A",
+                btnDeepSeek: "🧠 DeepSeek Analyze",
+                btnDeepSeekTitle: "Deep analyze only this project using selected AI (DeepSeek default)",
+                btnDeepSeekLoading: "⏳ Analyzing with AI...",
+                btnDeepSeekDone: "🧠 Re-analyze (AI)",
+                tagAiDeepSeek: "🧠 DeepSeek AI",
+                tagAiCustom: "🤖 AI Analyzed",
+                btnEnterDsKey: "🔑 Change / Enter API Key",
+                btnExportMd: "📥 Markdown",
+                btnExportMdTitle: "Download standalone Markdown report for this repository",
                 copyBtn: "Copy",
                 copiedBtn: "✓ Copied!",
                 viewOnGithub: "View on GitHub ↗",
@@ -3594,6 +3735,21 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             setText('optPeriodWeekly', t.optPeriodWeekly);
             setText('optPeriodMonthly', t.optPeriodMonthly);
             setText('lblDeepText', t.lblDeepText);
+            setText('lblBatchAiText', t.lblBatchAiText);
+            setText('lblAiProvider', t.lblAiProvider);
+            setText('optAiServer', t.optAiServer);
+            setText('optAiDeepSeekChat', t.optAiDeepSeekChat);
+            setText('optAiDeepSeekReasoner', t.optAiDeepSeekReasoner);
+            setText('optAiOpenAiMini', t.optAiOpenAiMini);
+            setText('optAiOpenAi4o', t.optAiOpenAi4o);
+            setText('optAiGemini', t.optAiGemini);
+            setText('optAiCustom', t.optAiCustom);
+            setText('optAiHeuristic', t.optAiHeuristic);
+            setText('lblAiApiKey', t.lblAiApiKey);
+            setText('lblAiBaseUrl', t.lblAiBaseUrl);
+            setText('lblAiCustomModel', t.lblAiCustomModel);
+            const aiKeyEl = document.getElementById('aiApiKey');
+            if (aiKeyEl) aiKeyEl.placeholder = t.aiApiKeyPlaceholder;
             setText('searchButton', t.searchBtn);
             setText('resetSearch', t.resetBtn);
             setText('lblWatchlistText', t.lblWatchlistText);
@@ -3767,6 +3923,17 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     return `<div class="use-case-item"><span class="use-case-icon">${{icon}}</span><span class="use-case-text">${{escapeText(cleanText)}}</span></div>`;
                 }}).join('');
 
+                const engLower = (typeof raw.engine_used === 'string') ? raw.engine_used.toLowerCase() : '';
+                const isAiAnalyzed = engLower.startsWith('ai');
+                const isDeepSeekAnalyzed = engLower.includes('deepseek');
+                let aiBadgeLabel = t.tagAiCustom;
+                if (isDeepSeekAnalyzed) aiBadgeLabel = t.tagAiDeepSeek;
+                else if (engLower.includes('openai')) aiBadgeLabel = '🤖 OpenAI';
+                else if (engLower.includes('gemini')) aiBadgeLabel = '💎 Gemini AI';
+                else if (engLower.includes('custom')) aiBadgeLabel = '🔌 Custom AI';
+                const aiUsage = raw.ai_usage && raw.ai_usage.total_tokens ? raw.ai_usage : null;
+                const aiTokensTitle = aiUsage ? `Prompt: ${{aiUsage.prompt_tokens || 0}} · Output: ${{aiUsage.completion_tokens || 0}}${{aiUsage.cached_tokens ? ` · Cache hit: ${{aiUsage.cached_tokens}}` : ''}}` : '';
+
                 card.innerHTML = `
                     <div>
                         <div class="card-header">
@@ -3777,6 +3944,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                         <!-- Status & Category Badges -->
                         <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px;">
                             <span class="pill-tag tag-category">🏷️ ${{r.category}}</span>
+                            ${{isAiAnalyzed ? `<span class="pill-tag tag-ai-deepseek" title="${{escapeText(raw.engine_used)}}">${{aiBadgeLabel}}</span>` : ''}}
+                            ${{aiUsage ? `<span class="pill-tag tag-grounding" title="${{escapeText(aiTokensTitle)}}">🪙 ${{Number(aiUsage.total_tokens).toLocaleString()}} tokens</span>` : ''}}
                             ${{repoTypeDisplay ? `<span class="pill-tag tag-repo-type">${{escapeText(repoTypeDisplay)}}</span>` : ''}}
                             ${{r.grounding_score ? `<span class="pill-tag tag-grounding" title="Grounding: ${{r.grounding_score}}/100">🛡️ Grounding: ${{r.grounding_score}}/100</span>` : ''}}
                             ${{r.is_new_entry ? `<span class="pill-tag tag-new-entry">${{t.tagNewEntry}}</span>` : `<span class="pill-tag tag-returning">${{t.tagReturning(r.times_seen)}}</span>`}}
@@ -3811,6 +3980,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                                 <button type="button" class="btn-rate btn-dislike ${{raw.user_rating === -1 ? 'active' : ''}}" title="Not useful" data-action="dislike">👎</button>
                                 <button type="button" class="btn-rate btn-bookmark ${{isBookmarked ? 'active' : ''}}" title="${{isBookmarked ? t.btnBookmarked : t.btnBookmark}}" data-repo="${{r.name}}">🔖 <span class="bm-label">${{isBookmarked ? t.btnBookmarked : t.btnBookmark}}</span></button>
                                 <button type="button" class="btn-chat" title="${{t.chatBtnText}}">${{t.chatBtnText}}</button>
+                                ${{searchEndpoint ? `<button type="button" class="btn-deepseek ${{isAiAnalyzed ? 'done' : ''}}" title="${{t.btnDeepSeekTitle}}">${{isAiAnalyzed ? t.btnDeepSeekDone : t.btnDeepSeek}}</button>` : ''}}
                                 <button type="button" class="btn-similar" onclick="openSimilarModal('${{escapeText(raw.name)}}', ${{idx}})" title="${{t.btnSimilarTitle}}">
                                     <span>🔎</span> <span class="similar-label">${{t.btnSimilar}}</span>
                                 </button>
@@ -3823,6 +3993,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                                 <option value="skipped" ${{raw.user_status === 'skipped' ? 'selected' : ''}}>${{t.statusLabels.skipped}}</option>
                             </select>
                         </div>
+
+                        <div class="deepseek-status-box"></div>
 
                         <!-- Bookmark Summary & Notes Highlight -->
                         <div class="bookmark-summary" id="bmSummary_${{idx}}" style="${{isBookmarked && ((bmData?.tags && bmData.tags.length) || bmData?.notes) ? '' : 'display:none;'}}">
@@ -3956,6 +4128,9 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                             <button type="button" class="btn-playground" title="${{t.btnPlaygroundTitle}}">
                                 <span>⚡</span> <span>${{t.btnPlayground}}</span>
                             </button>
+                            <button type="button" class="btn-chat btn-export-md" title="${{t.btnExportMdTitle}}" style="border-color:var(--border); color:var(--text-main);">
+                                <span>${{t.btnExportMd}}</span>
+                            </button>
                             <div class="ide-dropdown-wrapper">
                                 <button type="button" class="btn-ide" title="${{t.btnIdeTitle}}">
                                     <span>${{t.btnIdeCode}}</span> <span style="font-size:0.7rem;">▾</span>
@@ -3984,6 +4159,9 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
 
                 const pgBtn = card.querySelector('.btn-playground');
                 if (pgBtn) pgBtn.addEventListener('click', () => openPlaygroundModal(raw));
+
+                const expMdBtn = card.querySelector('.btn-export-md');
+                if (expMdBtn) expMdBtn.addEventListener('click', () => exportSingleRepoMarkdown(raw));
 
                 const likeBtn = card.querySelector('.btn-like');
                 const dislikeBtn = card.querySelector('.btn-dislike');
@@ -4089,6 +4267,90 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     compareBtn.addEventListener('click', () => toggleCompareRepo(raw.name));
                 }}
 
+                const dsBtn = card.querySelector('.btn-deepseek');
+                const dsStatusBox = card.querySelector('.deepseek-status-box');
+                if (dsBtn) {{
+                    dsBtn.addEventListener('click', async () => {{
+                        if (dsBtn.disabled) return;
+                        const origHtml = dsBtn.innerHTML;
+                        dsBtn.disabled = true;
+                        dsBtn.textContent = t.btnDeepSeekLoading;
+                        if (dsStatusBox) {{ dsStatusBox.style.display = 'none'; dsStatusBox.textContent = ''; }}
+
+                        try {{
+                            const aiOpts = getSelectedAiOptions();
+                            const chosenProv = (aiOpts.ai_provider && aiOpts.ai_provider !== 'heuristic') ? aiOpts.ai_provider : 'deepseek';
+                            const chosenModel = aiOpts.ai_model || (chosenProv === 'deepseek' ? 'deepseek-chat' : undefined);
+                            const reqBody = {{
+                                name: raw.name,
+                                url: raw.url,
+                                description: raw.description || '',
+                                language: raw.language || '',
+                                stars_total: raw.stars_total || '0',
+                                forks_total: raw.forks_total || '0',
+                                stars_since: raw.stars_since || '0',
+                                timeframe: raw.timeframe || 'daily',
+                                topics: raw.topics || [],
+                                hn_points: raw.hn_points,
+                                hn_comments: raw.hn_comments,
+                                hn_url: raw.hn_url,
+                                growth: raw.growth,
+                                deep: true,
+                                ai_provider: chosenProv,
+                            }};
+                            if (chosenModel) reqBody.ai_model = chosenModel;
+                            if (aiOpts.ai_base_url) reqBody.ai_base_url = aiOpts.ai_base_url;
+                            if (aiOpts.ai_api_key) reqBody.ai_api_key = aiOpts.ai_api_key;
+
+                            const res = await fetch('/api/analyze-repo', {{
+                                method: 'POST',
+                                headers: {{ 'Content-Type': 'application/json' }},
+                                body: JSON.stringify(reqBody),
+                            }});
+                            const data = await res.json();
+                            if (!res.ok) throw new Error(data.error || 'AI analysis failed.');
+
+                            const targetIdx = reposData.findIndex(item => item.name === raw.name);
+                            if (targetIdx !== -1 && data.result) {{
+                                reposData[targetIdx] = data.result;
+                            }}
+                            filterCards();
+                        }} catch (err) {{
+                            dsBtn.disabled = false;
+                            dsBtn.innerHTML = origHtml;
+                            if (dsStatusBox) {{
+                                dsStatusBox.innerHTML = '';
+                                const msgSpan = document.createElement('span');
+                                msgSpan.textContent = '⚠️ ' + (err.message || 'Lỗi kết nối AI');
+                                dsStatusBox.appendChild(msgSpan);
+                                const errMsg = err.message || '';
+                                if (errMsg.includes('API_KEY') || errMsg.includes('401') || errMsg.includes('402') || errMsg.includes('403') || errMsg.includes('API key')) {{
+                                    const keyBtn = document.createElement('button');
+                                    keyBtn.type = 'button';
+                                    keyBtn.className = 'btn-enter-ds-key';
+                                    keyBtn.textContent = t.btnEnterDsKey;
+                                    keyBtn.addEventListener('click', () => {{
+                                        toggleAdvancedSearch(true);
+                                        const provEl = document.getElementById('aiProvider');
+                                        if (provEl && (provEl.value === 'server' || provEl.value === 'heuristic')) {{
+                                            provEl.value = 'deepseek:deepseek-chat';
+                                            onAiProviderChange();
+                                            updateAdvancedBadge();
+                                        }}
+                                        const keyEl = document.getElementById('aiApiKey');
+                                        if (keyEl) {{
+                                            keyEl.scrollIntoView({{ behavior: 'smooth', block: 'center' }});
+                                            keyEl.focus();
+                                        }}
+                                    }});
+                                    dsStatusBox.appendChild(keyBtn);
+                                }}
+                                dsStatusBox.style.display = 'flex';
+                            }}
+                        }}
+                    }});
+                }}
+
                 const chatBtn = card.querySelector('.btn-chat');
                 const chatContainer = card.querySelector('.chat-container');
                 const closeChat = card.querySelector('.btn-close-chat');
@@ -4121,10 +4383,11 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                         chatMessages.scrollTop = chatMessages.scrollHeight;
 
                         try {{
+                            const aiOpts = getSelectedAiOptions();
                             const res = await fetch('/api/chat', {{
                                 method: 'POST',
                                 headers: {{ 'Content-Type': 'application/json' }},
-                                body: JSON.stringify({{ full_name: raw.name, question: q }})
+                                body: JSON.stringify({{ full_name: raw.name, question: q, ...aiOpts }})
                             }});
                             const data = await res.json();
                             loadingMsg.remove();
@@ -4142,6 +4405,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 }}
 
                 const details = document.createElement('details');
+                if (isAiAnalyzed) details.open = true;
                 const summary = document.createElement('summary');
                 summary.textContent = t.deepSummary(raw.engine_used, raw.data_sources?.length || 0);
                 summary.style.cssText = 'cursor:pointer;color:var(--accent-blue);padding:12px 0';
@@ -4461,6 +4725,16 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             if (limit && Number(limit.value) !== 10) count++;
             const deep = document.getElementById('deepResearch');
             if (deep && deep.checked) count++;
+            const batchAi = document.getElementById('batchAiSearch');
+            if (batchAi && batchAi.checked) count++;
+            const aiProv = document.getElementById('aiProvider');
+            if (aiProv && aiProv.value !== 'server') count++;
+            const aiKey = document.getElementById('aiApiKey');
+            if (aiKey && aiKey.value.trim() !== '') count++;
+            const aiBase = document.getElementById('aiBaseUrl');
+            if (aiBase && aiBase.value.trim() !== '') count++;
+            const aiCustomMod = document.getElementById('aiCustomModel');
+            if (aiCustomMod && aiCustomMod.value.trim() !== '') count++;
 
             const badge = document.getElementById('advancedOptionsBadge');
             const toggleBtn = document.getElementById('toggleAdvancedSearchBtn');
@@ -4490,6 +4764,110 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             filterCards();
         }}
 
+        function onAiProviderChange() {{
+            const raw = document.getElementById('aiProvider')?.value || 'server';
+            const baseField = document.getElementById('aiCustomBaseField');
+            const modelField = document.getElementById('aiCustomModelField');
+            const showCustom = (raw === 'custom');
+            if (baseField) baseField.style.display = showCustom ? 'flex' : 'none';
+            if (modelField) modelField.style.display = (showCustom || raw === 'openai' || raw === 'gemini') ? 'flex' : 'none';
+            saveSessionAiSettings();
+        }}
+
+        function saveSessionAiSettings() {{
+            try {{
+                sessionStorage.setItem('gh_session_ai_provider', document.getElementById('aiProvider')?.value || 'server');
+                sessionStorage.setItem('gh_session_ai_key', document.getElementById('aiApiKey')?.value || '');
+                sessionStorage.setItem('gh_session_ai_base_url', document.getElementById('aiBaseUrl')?.value || '');
+                sessionStorage.setItem('gh_session_ai_model', document.getElementById('aiCustomModel')?.value || '');
+            }} catch (e) {{}}
+        }}
+
+        function loadSessionAiSettings() {{
+            try {{
+                const prov = sessionStorage.getItem('gh_session_ai_provider');
+                const key = sessionStorage.getItem('gh_session_ai_key');
+                const base = sessionStorage.getItem('gh_session_ai_base_url');
+                const mod = sessionStorage.getItem('gh_session_ai_model');
+                if (prov && document.getElementById('aiProvider')) document.getElementById('aiProvider').value = prov;
+                if (key && document.getElementById('aiApiKey')) document.getElementById('aiApiKey').value = key;
+                if (base && document.getElementById('aiBaseUrl')) document.getElementById('aiBaseUrl').value = base;
+                if (mod && document.getElementById('aiCustomModel')) document.getElementById('aiCustomModel').value = mod;
+                onAiProviderChange();
+            }} catch (e) {{}}
+        }}
+
+        function clearSessionAiKey() {{
+            const el = document.getElementById('aiApiKey');
+            if (el) el.value = '';
+            try {{ sessionStorage.removeItem('gh_session_ai_key'); }} catch (e) {{}}
+            updateAdvancedBadge();
+        }}
+
+        function exportSingleRepoMarkdown(r) {{
+            if (!r || !r.name) return;
+            const slug = r.name.replace(/[^a-zA-Z0-9_-]/g, '_');
+            const lines = [
+                `# ${{r.name}}`,
+                '',
+                `- **URL:** ${{r.url || ''}}`,
+                `- **Ngôn ngữ:** ${{r.language || 'Unknown'}} | **Stars:** ${{r.stars_total || '0'}} (+${{r.stars_since || '0'}} ${{r.timeframe || ''}})`,
+                `- **Phân loại:** ${{r.category || ''}} | **Engine:** ${{r.engine_used || 'heuristic'}}`,
+                '',
+                `## 🎯 Tác dụng cốt lõi`,
+                r.core_purpose || r.description || '',
+                '',
+            ];
+            if (r.key_features && r.key_features.length) {{
+                lines.push('## 💡 Tính năng nổi bật');
+                r.key_features.forEach(f => lines.push(`- ${{f}}`));
+                lines.push('');
+            }}
+            if (r.real_world_impact) {{
+                lines.push('## 💥 Bài toán thực tế giải quyết', r.real_world_impact, '');
+            }}
+            if (r.use_cases && r.use_cases.length) {{
+                lines.push('## 🚀 Kịch bản ứng dụng thực tế');
+                r.use_cases.forEach(u => lines.push(`- ${{u}}`));
+                lines.push('');
+            }}
+            if (r.how_it_works && r.how_it_works.length) {{
+                lines.push('## 🏗️ Cơ chế & Kiến trúc');
+                r.how_it_works.forEach(h => lines.push(`- ${{h}}`));
+                lines.push('');
+            }}
+            if (r.limitations && r.limitations.length) {{
+                lines.push('## ⚠️ Giới hạn & Lưu ý');
+                r.limitations.forEach(l => lines.push(`- ${{l}}`));
+                lines.push('');
+            }}
+            if (r.architecture_mermaid) {{
+                lines.push('## Sơ đồ kiến trúc', '```mermaid', r.architecture_mermaid, '```', '');
+            }}
+            downloadTextFile(`${{slug}}-analysis.md`, lines.join('\n'));
+        }}
+
+        function getSelectedAiOptions() {{
+            const raw = document.getElementById('aiProvider')?.value || 'server';
+            const key = (document.getElementById('aiApiKey')?.value || '').trim();
+            const customBase = (document.getElementById('aiBaseUrl')?.value || '').trim();
+            const customMod = (document.getElementById('aiCustomModel')?.value || '').trim();
+            const opts = {{}};
+            if (raw.includes(':')) {{
+                const parts = raw.split(':');
+                opts.ai_provider = parts[0];
+                opts.ai_model = customMod || parts[1];
+            }} else if (raw !== 'server') {{
+                opts.ai_provider = raw;
+                if (customMod) opts.ai_model = customMod;
+            }} else if (customMod) {{
+                opts.ai_model = customMod;
+            }}
+            if (customBase) opts.ai_base_url = customBase;
+            if (key) opts.ai_api_key = key;
+            return opts;
+        }}
+
         async function searchProjects() {{
             if (!searchEndpoint) {{ filterCards(); return; }}
             if (searching || !document.getElementById('searchForm').reportValidity()) return;
@@ -4505,19 +4883,23 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 status.style.display = 'inline-flex';
             }}
             try {{
+                const useBatchAi = Boolean(document.getElementById('batchAiSearch')?.checked);
+                const searchPayload = {{
+                    source: document.getElementById('dataSource')?.value || 'github',
+                    query: document.getElementById('searchInput').value.trim(),
+                    limit: Number(document.getElementById('resultLimit').value),
+                    mode: document.getElementById('keywordMode').value,
+                    scope: document.getElementById('searchScope').value,
+                    language: document.getElementById('githubLanguage').value.trim(),
+                    sort: document.getElementById('githubSort').value,
+                    timeframe: document.getElementById('trendingPeriod').value,
+                    deep: document.getElementById('deepResearch').checked,
+                    batch_ai: useBatchAi,
+                    ...(useBatchAi ? getSelectedAiOptions() : {{}}),
+                }};
                 const response = await fetch(searchEndpoint, {{
                     method: 'POST', headers: {{'Content-Type': 'application/json'}},
-                    body: JSON.stringify({{
-                        source: document.getElementById('dataSource')?.value || 'github',
-                        query: document.getElementById('searchInput').value.trim(),
-                        limit: Number(document.getElementById('resultLimit').value),
-                        mode: document.getElementById('keywordMode').value,
-                        scope: document.getElementById('searchScope').value,
-                        language: document.getElementById('githubLanguage').value.trim(),
-                        sort: document.getElementById('githubSort').value,
-                        timeframe: document.getElementById('trendingPeriod').value,
-                        deep: document.getElementById('deepResearch').checked,
-                    }}),
+                    body: JSON.stringify(searchPayload),
                 }});
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || (currentLang === 'vi' ? 'Không tìm kiếm được.' : 'Search failed.'));
@@ -6177,6 +6559,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
 
         // Final Startup Initialization (after all variables & functions are declared)
         setLanguage(currentLang);
+        loadSessionAiSettings();
         updateAdvancedBadge();
         updateBookmarkBadge();
         loadServerBookmarks();

@@ -79,11 +79,41 @@ def parse_arguments():
     parser.add_argument("--port", type=int, default=8766, help="Port dashboard local (mặc định 8766)")
     parser.add_argument("--no-browser", action="store_true", help="Không tự mở trình duyệt khi chạy server")
     parser.add_argument("--deep", action="store_true", help="Đọc README mới, metadata và tối đa 3 tài liệu liên kết trong repo")
-    parser.add_argument("--model", default=None, help="Model Gemini (hoặc GEMINI_MODEL)")
+    parser.add_argument("--model", default=None, help="Model AI (ví dụ: deepseek-chat, deepseek-reasoner, gpt-4o-mini, gemini-3.1-flash-lite)")
+    parser.add_argument(
+        "--provider",
+        choices=["auto", "deepseek", "openai", "gemini", "custom"],
+        default=None,
+        help="Nhà cung cấp AI khi bật --ai (auto, deepseek, openai, gemini, custom)",
+    )
+    parser.add_argument(
+        "--api-key",
+        type=str,
+        default=None,
+        help="Khoá API dùng chung cho provider đã chọn (hoặc đặt DEEPSEEK_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY / AI_API_KEY)",
+    )
+    parser.add_argument(
+        "--base-url",
+        type=str,
+        default=None,
+        help="Endpoint tương thích OpenAI tuỳ chỉnh (ví dụ: https://openrouter.ai/api/v1, https://api.groq.com/openai/v1)",
+    )
+    parser.add_argument(
+        "--openai-key",
+        type=str,
+        default=None,
+        help="Khoá API OpenAI (hoặc đặt biến môi trường OPENAI_API_KEY)",
+    )
+    parser.add_argument(
+        "--deepseek-key",
+        type=str,
+        default=None,
+        help="Khoá API DeepSeek (hoặc đặt biến môi trường DEEPSEEK_API_KEY)",
+    )
     parser.add_argument(
         "--ai",
         action="store_true",
-        help="Bật phân tích nâng cao bằng AI (Gemini) nếu có GEMINI_API_KEY",
+        help="Bật phân tích nâng cao bằng AI (DeepSeek hoặc Gemini)",
     )
     parser.add_argument(
         "--gemini-key",
@@ -264,6 +294,15 @@ def interactive_menu(analyses):
 
 def main():
     args = parse_arguments()
+    use_ai = bool(
+        args.ai
+        or args.deepseek_key
+        or args.openai_key
+        or args.gemini_key
+        or args.api_key
+        or args.base_url
+        or (args.provider in ("deepseek", "openai", "gemini", "custom"))
+    )
 
     if getattr(args, "export_task", None):
         from src.scheduler import export_cron_script, export_windows_task_command
@@ -288,7 +327,8 @@ def main():
                 "timeframe": args.since,
                 "language": args.language,
                 "limit": args.limit,
-                "use_ai": args.ai,
+                "use_ai": use_ai,
+                "provider": args.provider,
                 "model": args.model,
                 "deep": args.deep,
                 "webhook_url": getattr(args, "webhook", None),
@@ -299,8 +339,9 @@ def main():
 
     if args.serve:
         from src.search_server import serve_dashboard
-        serve_dashboard(port=args.port, use_ai=args.ai, model=args.model, deep=args.deep,
-                        refresh_cache=args.refresh_cache, open_browser=not args.no_browser)
+        serve_dashboard(port=args.port, use_ai=use_ai, model=args.model, deep=args.deep,
+                        refresh_cache=args.refresh_cache, open_browser=not args.no_browser,
+                        provider=args.provider)
         return
 
     source = "hn" if args.hn else args.source
@@ -362,13 +403,18 @@ def main():
     # Analyze repositories
     analyses = analyze_batch(
         repos=repos,
-        use_ai=args.ai,
+        use_ai=use_ai,
         fetch_readme=not args.no_readme,
         gemini_api_key=args.gemini_key,
         watchlist=active_watchlist,
         deep=args.deep,
         model=args.model,
         refresh_cache=args.refresh_cache,
+        provider=args.provider,
+        deepseek_api_key=args.deepseek_key,
+        openai_api_key=args.openai_key,
+        api_key=args.api_key,
+        base_url=args.base_url,
     )
 
     # Filter by minimum maturity if requested
