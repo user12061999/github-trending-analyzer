@@ -2643,7 +2643,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                             <input type="number" id="resultLimit" min="1" max="30" step="1" value="10" required onchange="updateAdvancedBadge();">
                         </div>
                         <div class="advanced-field" {'hidden' if not search_endpoint else ''}>
-                            <label id="lblAiProvider" for="aiProvider">Bộ máy phân tích (AI / DeepSeek / Tuỳ chỉnh)</label>
+                            <label id="lblAiProvider" for="aiProvider">Provider AI (DeepSeek / OpenAI / Gemini / Custom)</label>
                             <select id="aiProvider" onchange="onAiProviderChange(); updateAdvancedBadge();">
                                 <option id="optAiServer" value="server">Mặc định server</option>
                                 <option id="optAiDeepSeekChat" value="deepseek:deepseek-chat">🚀 DeepSeek AI (deepseek-chat)</option>
@@ -2658,7 +2658,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                         <div class="advanced-field" {'hidden' if not search_endpoint else ''}>
                             <label id="lblAiApiKey" for="aiApiKey">API Key tạm cho phiên (Lưu sessionStorage)</label>
                             <div style="display:flex; gap:6px; align-items:center;">
-                                <input type="password" id="aiApiKey" placeholder="Dùng DEEPSEEK_API_KEY / API key môi trường nếu trống" maxlength="256" autocomplete="off" style="flex:1;" oninput="saveSessionAiSettings(); updateAdvancedBadge();">
+                                <input type="password" id="aiApiKey" placeholder="Để trống để dùng key môi trường của provider đã chọn" maxlength="256" autocomplete="off" style="flex:1;" oninput="saveSessionAiSettings(); updateAdvancedBadge();">
                                 <button type="button" id="clearAiKeyBtn" class="btn-reset-options" style="padding:6px 9px; font-size:0.75rem;" title="Xoá API Key phiên" onclick="clearSessionAiKey()">✕</button>
                             </div>
                         </div>
@@ -2962,7 +2962,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 optPeriodMonthly: "Tháng này",
                 lblDeepText: "Phân tích sâu (chậm hơn)",
                 lblBatchAiText: "Dùng AI cho cả danh sách tìm kiếm (tốn token)",
-                lblAiProvider: "AI & API Key (Dùng cho nút từng thẻ & Q&A)",
+                lblAiProvider: "Provider AI (từng thẻ, Q&A và khi bật AI cả danh sách)",
                 optAiServer: "Mặc định server",
                 optAiDeepSeekChat: "🚀 DeepSeek AI (deepseek-chat)",
                 optAiDeepSeekReasoner: "🧠 DeepSeek Reasoner (R1)",
@@ -2972,7 +2972,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 optAiCustom: "🔌 API Khác / Custom (OpenRouter, Groq, Ollama...)",
                 optAiHeuristic: "⚡ Chỉ Heuristic (Không AI)",
                 lblAiApiKey: "API Key tạm cho phiên (Lưu sessionStorage)",
-                aiApiKeyPlaceholder: "Dùng DEEPSEEK_API_KEY / API key môi trường nếu trống",
+                aiApiKeyPlaceholder: "Để trống để dùng key môi trường của provider đã chọn",
                 lblAiBaseUrl: "Base URL (OpenAI-compatible)",
                 lblAiCustomModel: "Tên Model tuỳ chỉnh",
                 searchBtn: "🔍 Tìm kiếm",
@@ -3048,8 +3048,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 releaseHighlightsTitle: "Điểm mới & Tính năng cập nhật nổi bật:",
                 releaseFullNotesTitle: "Trích đoạn Ghi chú Phát hành (Release Notes):",
                 releaseViewOnGitHub: "Xem trên GitHub Releases",
-                releaseNoRelease: "Dự án này chưa phát hành bản Release chính thức trên GitHub (thường cập nhật trực tiếp qua commit trên nhánh chính).",
-                noReleaseText: "Chưa có bản release chính thức",
+                releaseNoRelease: "Chưa lấy được dữ liệu release/tag. Repo có thể chưa có bản phát hành, hoặc request GitHub bị lỗi/giới hạn; xem trực tiếp trên GitHub để kiểm tra.",
+                noReleaseText: "Chưa có dữ liệu release/tag",
                 latestPulseTitle: "Trạng thái bảo trì",
                 pulseTitle: "Sức khỏe Bảo trì & Hoạt động Cộng đồng (Pulse)",
                 pulseSubtitle: "Chỉ số cam kết bảo trì từ maintainers, tần suất cập nhật code và mạng lưới đóng góp:",
@@ -3111,7 +3111,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 chatError: "❌ Lỗi khi hỏi đáp: ",
                 chatBtnText: "💬 Hỏi đáp",
                 btnDeepSeek: "🧠 Phân tích DeepSeek",
-                btnDeepSeekTitle: "Chỉ phân tích sâu dự án này bằng AI đang chọn (mặc định DeepSeek)",
+                btnDeepSeekTitle: "Yêu cầu AI riêng, có thể phát sinh phí. Nếu chọn Mặc định server hoặc Chỉ Heuristic, nút này dùng DeepSeek/deepseek-chat.",
                 btnDeepSeekLoading: "⏳ Đang phân tích AI...",
                 btnDeepSeekDone: "🧠 Phân tích lại (AI)",
                 tagAiDeepSeek: "🧠 DeepSeek AI",
@@ -3189,7 +3189,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     star_history: "📈 Star History"
                 }},
                 modalNoEvidence: "Chưa có trích dẫn tài liệu cho phần này. Bạn có thể bật tùy chọn 'Phân tích sâu' khi tìm kiếm để tải thêm tài liệu liên kết.",
-                modalSourcesTitle: "Nguồn tài liệu đã xác minh:",
+                modalSourcesTitle: "Nguồn đã thu thập (nội dung chưa được xác minh độc lập):",
+                groundingHint: "Điểm heuristic về cấu trúc và dấu trích dẫn; chưa kiểm tra ID nguồn hoặc xác minh nội dung từng nhận định.",
                 deepTopics: {{
                     how_it_works: 'Cách hoạt động & kiến trúc',
                     practical_examples: 'Ví dụ thực tế & cách đánh giá',
@@ -3197,7 +3198,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     adoption_notes: 'Yêu cầu triển khai & tích hợp',
                     comparisons: 'So sánh & trade-off',
                     research_gaps: 'Cần kiểm chứng thêm',
-                    grounding_critique: '🛡️ Tự phản biện & Kiểm chứng khách quan',
+                    grounding_critique: '🛡️ Nhận xét về cấu trúc & trích dẫn (heuristic)',
                 }},
                 repoTypeBadges: {{
                     tool_app: "🛠️ Tool / App",
@@ -3236,7 +3237,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 optPeriodMonthly: "This Month",
                 lblDeepText: "Deep analysis (slower)",
                 lblBatchAiText: "Batch AI on all search results (uses tokens)",
-                lblAiProvider: "AI & API Key (For card button & Q&A)",
+                lblAiProvider: "AI provider (cards, Q&A and when batch AI is enabled)",
                 optAiServer: "Server Default",
                 optAiDeepSeekChat: "🚀 DeepSeek AI (deepseek-chat)",
                 optAiDeepSeekReasoner: "🧠 DeepSeek Reasoner (R1)",
@@ -3246,7 +3247,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 optAiCustom: "🔌 Custom API (OpenRouter, Groq, Ollama...)",
                 optAiHeuristic: "⚡ Heuristic Only (No AI)",
                 lblAiApiKey: "Session API Key (sessionStorage)",
-                aiApiKeyPlaceholder: "Uses env API key if blank",
+                aiApiKeyPlaceholder: "Uses the selected provider's environment key if blank",
                 lblAiBaseUrl: "Base URL (OpenAI-compatible)",
                 lblAiCustomModel: "Custom Model Name",
                 searchBtn: "🔍 Search",
@@ -3322,8 +3323,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 releaseHighlightsTitle: "Highlights & Key Updates in this Release:",
                 releaseFullNotesTitle: "Release Notes Excerpt:",
                 releaseViewOnGitHub: "View on GitHub Releases",
-                releaseNoRelease: "No official GitHub release found for this repository (updates may be pushed directly to the main branch).",
-                noReleaseText: "No official release yet",
+                releaseNoRelease: "Release/tag data is unavailable. The repository may have no releases, or the GitHub request may have failed or been rate limited. Check GitHub directly.",
+                noReleaseText: "Release/tag data unavailable",
                 latestPulseTitle: "Maintenance Status",
                 pulseTitle: "Community Pulse & Maintenance Health",
                 pulseSubtitle: "Tracking maintainer commitment, code freshness, open issues, and top contributors:",
@@ -3385,7 +3386,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 chatError: "❌ Q&A error: ",
                 chatBtnText: "💬 Q&A",
                 btnDeepSeek: "🧠 DeepSeek Analyze",
-                btnDeepSeekTitle: "Deep analyze only this project using selected AI (DeepSeek default)",
+                btnDeepSeekTitle: "Request AI for this project; charges may apply. Server Default or Heuristic Only uses DeepSeek/deepseek-chat for this button.",
                 btnDeepSeekLoading: "⏳ Analyzing with AI...",
                 btnDeepSeekDone: "🧠 Re-analyze (AI)",
                 tagAiDeepSeek: "🧠 DeepSeek AI",
@@ -3463,7 +3464,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     star_history: "📈 Star History"
                 }},
                 modalNoEvidence: "No direct documentation excerpt found for this section yet. Enable 'Deep Research' in search to fetch linked documents.",
-                modalSourcesTitle: "Verified Document Sources:",
+                modalSourcesTitle: "Collected sources (content not independently verified):",
+                groundingHint: "Heuristic score for structure and citation markers; source IDs and individual claims have not been verified.",
                 deepTopics: {{
                     how_it_works: 'Architecture & How it works',
                     practical_examples: 'Practical Examples & Evaluation',
@@ -3471,7 +3473,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     adoption_notes: 'Deployment & Adoption',
                     comparisons: 'Comparisons & Trade-offs',
                     research_gaps: 'Evidence Gaps & Validation',
-                    grounding_critique: '🛡️ Self-Critique & Grounding',
+                    grounding_critique: '🛡️ Structure & Citation Review (heuristic)',
                 }},
                 repoTypeBadges: {{
                     tool_app: "🛠️ Tool / App",
@@ -3947,7 +3949,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                             ${{isAiAnalyzed ? `<span class="pill-tag tag-ai-deepseek" title="${{escapeText(raw.engine_used)}}">${{aiBadgeLabel}}</span>` : ''}}
                             ${{aiUsage ? `<span class="pill-tag tag-grounding" title="${{escapeText(aiTokensTitle)}}">🪙 ${{Number(aiUsage.total_tokens).toLocaleString()}} tokens</span>` : ''}}
                             ${{repoTypeDisplay ? `<span class="pill-tag tag-repo-type">${{escapeText(repoTypeDisplay)}}</span>` : ''}}
-                            ${{r.grounding_score ? `<span class="pill-tag tag-grounding" title="Grounding: ${{r.grounding_score}}/100">🛡️ Grounding: ${{r.grounding_score}}/100</span>` : ''}}
+                            ${{r.grounding_score ? `<span class="pill-tag tag-grounding" title="${{escapeText(t.groundingHint)}}">🛡️ Grounding: ${{r.grounding_score}}/100</span>` : ''}}
                             ${{r.is_new_entry ? `<span class="pill-tag tag-new-entry">${{t.tagNewEntry}}</span>` : `<span class="pill-tag tag-returning">${{t.tagReturning(r.times_seen)}}</span>`}}
                             ${{r.velocity_badge ? `<span class="pill-tag ${{velClass}}">${{r.velocity_badge}}</span>` : ''}}
                             ${{r.maturity_badge ? `<span class="pill-tag ${{matClass}}" title="${{escapeText((raw.maturity_signals || []).join('; '))}}">${{r.maturity_badge}}</span>` : ''}}
@@ -6066,7 +6068,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             const badges = [
                 `💻 ${{raw.language || 'Unknown'}}`,
                 raw.timeframe === 'search' ? `★ ${{raw.stars_total}}` : `★ +${{raw.stars_since || '0'}}`,
-                `🛡️ Grounding: ${{raw.grounding_score || 85}}/100`,
+                ...(Number.isFinite(raw.grounding_score) ? [`🛡️ Grounding: ${{raw.grounding_score}}/100`] : []),
                 `⚙️ Engine: ${{raw.engine_used || 'heuristic'}}`
             ];
             if (raw.velocity_badge) badges.push(raw.velocity_badge);
@@ -6078,6 +6080,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 const span = document.createElement('span');
                 span.className = 'pill-tag';
                 span.textContent = b;
+                if (b.startsWith('🛡️ Grounding:')) span.title = t.groundingHint;
                 badgesContainer.appendChild(span);
             }});
 

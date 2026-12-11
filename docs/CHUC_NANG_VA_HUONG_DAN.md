@@ -107,16 +107,35 @@ Nguồn: [GitHub Star History API](https://docs.github.com/en/rest/activity/star
 - Điểm phù hợp với watchlist, nhãn độ hoàn thiện, nhận diện thay thế thương mại.
 - Mục mở rộng **Phân tích sâu**: cơ chế/kiến trúc, ví dụ, giới hạn, điều kiện
   áp dụng, so sánh, bằng chứng, nguồn và thông tin còn thiếu.
+- Release mới nhất hoặc tag, cùng thông tin hoạt động cộng đồng nếu tải được.
 
 Các nhãn độ hoàn thiện, velocity, phân loại, phù hợp và thay thế là kết quả
 heuristic từ mô tả/tài liệu/stars, không phải kiểm chứng production hoặc
-đánh giá bảo mật. Công cụ không chạy repo, không xác minh benchmark, không
-thu thập release/news tự động và không đọc toàn bộ code.
+đánh giá bảo mật. Công cụ chưa chạy repo, xác minh benchmark hoặc đọc toàn bộ
+code. Số stars và release chưa đủ để kết luận nguyên nhân đang thịnh hành.
 Features heuristic chỉ lấy từ README và có nguồn; use case được đánh dấu là
 gợi ý thử nghiệm. Tác động thực tế ghi “chưa đủ bằng chứng” nếu nguồn không
-xác nhận. Nhãn độ hoàn thiện kèm tín hiệu README nhưng không xác minh CI,
-license hoặc việc chạy phần mềm. Tốc độ stars hiển thị số stars trong kỳ và
-ước tính stars/ngày để xếp nhóm, không phải dự báo hoặc phần trăm đã xác minh.
+xác nhận.
+
+### Đọc nhãn đánh giá và điểm Grounding
+
+| Nhãn/điểm | Ý nghĩa và giới hạn |
+|---|---|
+| Maturity `production` | Nhiều tín hiệu triển khai trong README, chưa xác minh CI, license áp dụng, độ ổn định hoặc bảo mật |
+| Maturity `beta` | Có tín hiệu phát triển trong README, chưa xác minh phần mềm chạy được |
+| Maturity `experimental` / `unknown` | Tài liệu có dấu hiệu thử nghiệm / chưa đủ dữ liệu; course/list/dataset có tiêu chí riêng |
+| Velocity / Breakout | Heuristic từ stars trong kỳ và ước tính stars/ngày; chưa xác nhận tuổi repo, nguyên nhân tăng stars hoặc khả năng tăng tiếp |
+| Match Score | Điểm heuristic 0–100 theo sở thích; ký hiệu `% Match` chưa phải xác suất phù hợp |
+| Thay thế thương mại | Dấu hiệu định vị/so sánh trong mô tả hoặc README; chưa xác nhận chất lượng, tính năng hay chi phí tương đương |
+| Grounding Score | Mức đáp ứng quy tắc về cấu trúc phân tích và dấu trích dẫn; chưa xác minh nội dung từng nhận định |
+
+Bộ chấm Grounding xét sự hiện diện của trích dẫn, giới hạn, đề xuất đánh giá,
+thông tin còn thiếu và một số từ ngữ tuyệt đối hóa; điểm được chấm trong khoảng
+40–100. Bộ xử lý có thể làm mềm từ ngữ và thêm lưu ý chung khi thiếu giới hạn.
+Hiện bộ chấm chưa kiểm tra ID `[S1]` có trong danh sách nguồn hoặc nội dung
+nguồn có chứng minh nhận định hay không. Điểm cao vẫn có thể chứa thông tin sai.
+Khi đọc báo cáo, đối chiếu đoạn trích với nguồn và kiểm chứng các nhận định
+quan trọng trên môi trường dự định dùng.
 
 ### Phân tích thường và sâu
 
@@ -125,26 +144,53 @@ Có thể cấu hình TTL bằng `GH_TRENDING_README_CACHE_TTL` (giây), hoặc 
 `--refresh-cache` để thử tải README mới. Nếu tải mới thất bại, cache cũ được
 dùng fallback và gắn trạng thái stale, thời điểm tải cùng tuổi cache. Chế độ
 sâu yêu cầu tải lại README và không fallback sang cache cũ.
-Chế độ sâu yêu cầu README mới, thêm metadata GitHub và tối đa 3 tài liệu
-văn bản được README liên kết trong cùng repo. Không tự thu thập tài liệu
-ngoài repository. Nguồn tải thất bại và khoảng trống bằng chứng được ghi rõ.
+Chế độ sâu thêm metadata GitHub và tối đa 3 tài liệu văn bản được README liên
+kết trong cùng repo. Khi AI được bật, chế độ sâu còn lấy cây thư mục và tối đa
+2 file cấu hình/điểm vào chương trình, ví dụ `pyproject.toml`, `package.json`
+hoặc `main.py`. Đây là phần code được chọn theo danh sách ưu tiên; nội dung
+nguồn tiếp tục được giới hạn theo ngân sách ngữ cảnh. Công cụ chưa đọc toàn bộ
+code và không tự thu thập tài liệu ngoài repository. Nguồn tải thất bại và
+khoảng trống bằng chứng được ghi rõ.
+
+Trong cả lượt thường và sâu có bước tải README, pipeline còn thử lấy release
+mới nhất qua GitHub API, fallback sang tag khi không có release, và lấy thông
+tin hoạt động cộng đồng. Dữ liệu này được bổ sung sau bước phân tích để hiển
+thị riêng, chưa tự động được đưa vào ngữ cảnh AI. Cache release/hoạt động chưa
+có TTL; chế độ sâu bỏ qua cache này, còn `--refresh-cache` chỉ làm mới README.
+Không tải được dữ liệu chưa đủ để kết luận repo không có release hoặc ngừng
+hoạt động.
 
 ### Heuristic và AI
 
 Mặc định dùng heuristic: trích nội dung từ tài liệu, có thể giữ tiếng Anh.
-Bật `--ai` để gửi nội dung cho **DeepSeek** hoặc **Gemini** tổng hợp chuyên sâu bằng tiếng Việt (`--provider deepseek` hoặc `--provider gemini`, mặc định `auto` ưu tiên `DEEPSEEK_API_KEY` nếu có). Nếu thiếu
-key, API lỗi hoặc kết quả sai schema, dùng heuristic và ghi cảnh báo ở terminal.
-Tên engine thực sự dùng được ghi trong kết quả.
+AI hỗ trợ **DeepSeek, OpenAI, Gemini và API tương thích OpenAI (`custom`)**.
+Xem [Cấu hình AI](CAU_HINH_AI.md) để tra bảng provider/key/model/base URL, thứ
+tự ưu tiên, ví dụ PowerShell và giới hạn truyền cấu hình cho server/lịch chạy.
+
+`--ai`, `--provider` cụ thể, key truyền qua cờ hoặc `--base-url` có giá trị đều
+có thể bật AI. Chỉ đặt key môi trường, `--model`, `--deep` hoặc `--provider auto`
+chưa bật AI cho CLI. Trong pipeline phân tích danh sách, thiếu key, API lỗi
+hoặc kết quả sai schema sẽ dùng heuristic và ghi cảnh báo ở stderr của terminal.
+Tên engine/model thực sự tạo kết quả được ghi trong `engine_used`.
 
 ```bash
-# Chỉ bật AI khi muốn dùng tài khoản API Gemini của mình
+# Đặt key Gemini trong môi trường và chọn rõ provider
 export GEMINI_API_KEY="your_api_key_here"
-python3 gh_trending.py --serve --deep --ai
+python3 gh_trending.py --serve --deep --ai --provider gemini
 ```
 
-Model: `--model`, rồi `GEMINI_MODEL`, mặc định `gemini-3.1-flash-lite`.
-Tìm kiếm và heuristic là request Python tới GitHub, không gọi Codex.
-Chế độ AI gọi API Gemini riêng và có thể phát sinh phí theo tài khoản provider.
+Trong dashboard, checkbox **Dùng AI cho cả danh sách tìm kiếm** mặc định tắt;
+khi tắt, tìm kiếm không gọi AI mới cho cả danh sách dù server có `--ai`.
+Dashboard có thể khôi phục bản phân tích AI đã lưu tối đa 24 giờ. Nút AI trên
+từng thẻ và Q&A dùng lựa chọn trong **⚙️ Tùy chọn**, có thể gọi API dù server
+không khởi động với `--ai`. Nút AI riêng hiện dùng DeepSeek/deepseek-chat nếu
+đang chọn **Mặc định server** hoặc **Chỉ Heuristic**; chọn provider cụ thể nếu
+muốn dùng provider khác. Q&A vẫn tôn trọng lựa chọn **Chỉ Heuristic**.
+
+Tìm kiếm/heuristic gửi request tới GitHub. AI gửi nội dung nguồn được chọn và
+mẫu phân tích vào API riêng của provider, có thể phát sinh phí theo tài khoản.
+Nút AI riêng báo lỗi trên dashboard khi thất bại; Q&A có thể fallback heuristic,
+nên cần xem engine thực sự trả lời.
 
 ## 6. Watchlist
 
@@ -176,7 +222,9 @@ không tìm project mới trên GitHub. `--serve` cung cấp dashboard tìm ki�
 mô tả và không kết hợp với `--deep`. CLI Trending lấy giới hạn từ scraper;
 quy tắc xếp toàn trang theo stars mới trước giới hạn áp dụng cho dashboard live.
 
-Menu `-i`: nhập số để xem repo, `o 1` mở repo, `w` mở snapshot, `q` thoát.
+Menu `-i`: nhập số để xem repo, `o 1` mở repo, `w` mở snapshot, `q` thoát;
+`ask 1 <câu hỏi>` hỏi theo README/bản phân tích bằng heuristic. Menu hiện chưa
+nhận cấu hình AI của bước phân tích danh sách, kể cả khi chạy với `--ai`.
 Trong chế độ `--serve`, dùng form để chọn từ khóa/ngôn ngữ/số lượng; các cờ
 lọc CLI như `--alt`, `--match`, `--since`, `--limit` không cấu hình form server.
 
@@ -185,18 +233,16 @@ lọc CLI như `--alt`, `--match`, `--since`, `--limit` không cấu hình form 
 | Biến | Mục đích |
 |---|---|
 | `GITHUB_TOKEN` | Tùy chọn cho GitHub Search và star history; không làm kết quả trở thành repo private |
-| `DEEPSEEK_API_KEY` | Dùng khi bật `--ai` với DeepSeek (`deepseek-chat` / `deepseek-reasoner`) |
-| `DEEPSEEK_MODEL` | Chọn model DeepSeek nếu không truyền `--model` (mặc định `deepseek-chat`) |
-| `DEEPSEEK_BASE_URL` | Tùy chọn base URL tương thích OpenAI/DeepSeek (mặc định `https://api.deepseek.com`) |
-| `AI_PROVIDER` | Chọn provider mặc định: `auto`, `deepseek`, `gemini` |
-| `GEMINI_API_KEY` | Dùng khi bật `--ai` với Gemini |
-| `GEMINI_MODEL` | Chọn model nếu không truyền `--model` |
+| `AI_PROVIDER` | Chọn provider khi AI được bật: `auto`, `deepseek`, `openai`, `gemini`, `custom`; biến này tự nó chưa bật AI |
+| Key/model/base URL của từng provider | Xem bảng dùng chung trong [Cấu hình AI](CAU_HINH_AI.md#2-provider-api-key-model-và-endpoint) |
 | `GH_TRENDING_PYTHON` | Chọn interpreter cho launcher `./trending` |
 | `GH_TRENDING_README_CACHE_TTL` | TTL README cache tính bằng giây; mặc định `86400` |
 
 `.env.example` chỉ là mẫu, chương trình **không tự nạp `.env`**. Đặt biến trong
-môi trường terminal trước khi chạy. Với server, dùng biến `GEMINI_API_KEY`;
-cờ `--gemini-key` hiện chỉ được truyền vào pipeline CLI.
+môi trường terminal trước khi chạy. Với server/lịch chạy, dùng biến môi trường
+cho key và base URL. Dashboard có thể ghi đè theo request bằng key tạm trong
+**⚙️ Tùy chọn**; key này lưu trong `sessionStorage` của tab. Xóa key tạm không
+xóa key môi trường của server.
 
 ## 9. Luồng xử lý và cấu trúc mã
 
@@ -211,7 +257,7 @@ Server nhận tối đa 2 request phân tích cùng lúc; lượt dư nhận th�
 | `src/scraper.py` | Thu thập/parser Trending và TLS |
 | `src/growth.py` | Lịch sử stars, gom cửa sổ thời gian, cache |
 | `src/fetcher.py`, `src/research.py` | README/cache, metadata và tài liệu liên kết |
-| `src/analyzer.py` | Model dữ liệu, heuristic và Gemini |
+| `src/analyzer.py` | Model dữ liệu, heuristic và adapter AI DeepSeek/OpenAI/Gemini/custom |
 | `src/maturity.py`, `src/alternatives.py`, `src/watchlist.py` | Nhãn đánh giá và điểm sở thích |
 | `src/html_dashboard.py`, `src/formatter.py` | Dashboard, terminal, Markdown |
 | `tests/` | Kiểm tra tự động |

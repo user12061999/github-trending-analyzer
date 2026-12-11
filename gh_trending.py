@@ -78,48 +78,48 @@ def parse_arguments():
     parser.add_argument("--serve", action="store_true", help="Mở dashboard tìm kiếm project mới từ GitHub")
     parser.add_argument("--port", type=int, default=8766, help="Port dashboard local (mặc định 8766)")
     parser.add_argument("--no-browser", action="store_true", help="Không tự mở trình duyệt khi chạy server")
-    parser.add_argument("--deep", action="store_true", help="Đọc README mới, metadata và tối đa 3 tài liệu liên kết trong repo")
-    parser.add_argument("--model", default=None, help="Model AI (ví dụ: deepseek-chat, deepseek-reasoner, gpt-4o-mini, gemini-3.1-flash-lite)")
+    parser.add_argument("--deep", action="store_true", help="Đọc README mới, metadata và tối đa 3 tài liệu trong repo; khi bật AI, thêm cây thư mục và tối đa 2 file cấu hình/điểm vào")
+    parser.add_argument("--model", default=None, help="Model AI; ưu tiên hơn biến model của provider. Cờ này tự nó chưa bật AI")
     parser.add_argument(
         "--provider",
         choices=["auto", "deepseek", "openai", "gemini", "custom"],
         default=None,
-        help="Nhà cung cấp AI khi bật --ai (auto, deepseek, openai, gemini, custom)",
+        help="Provider AI; chọn deepseek/openai/gemini/custom tự bật AI, còn auto cần cờ kích hoạt như --ai",
     )
     parser.add_argument(
         "--api-key",
         type=str,
         default=None,
-        help="Khoá API dùng chung cho provider đã chọn (hoặc đặt DEEPSEEK_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY / AI_API_KEY)",
+        help="Khoá API cho provider đã chọn; tự bật AI. Cờ key chỉ truyền vào CLI trực tiếp; --serve/lịch chạy dùng biến môi trường",
     )
     parser.add_argument(
         "--base-url",
         type=str,
         default=None,
-        help="Endpoint tương thích OpenAI tuỳ chỉnh (ví dụ: https://openrouter.ai/api/v1, https://api.groq.com/openai/v1)",
+        help="Base URL tương thích OpenAI cho CLI trực tiếp; tự bật AI. --serve/lịch chạy dùng biến base URL của provider; không áp dụng cho Gemini",
     )
     parser.add_argument(
         "--openai-key",
         type=str,
         default=None,
-        help="Khoá API OpenAI (hoặc đặt biến môi trường OPENAI_API_KEY)",
+        help="Khoá OpenAI cho CLI trực tiếp; tự bật AI. --serve/lịch chạy dùng OPENAI_API_KEY",
     )
     parser.add_argument(
         "--deepseek-key",
         type=str,
         default=None,
-        help="Khoá API DeepSeek (hoặc đặt biến môi trường DEEPSEEK_API_KEY)",
+        help="Khoá DeepSeek cho CLI trực tiếp; tự bật AI. --serve/lịch chạy dùng DEEPSEEK_API_KEY",
     )
     parser.add_argument(
         "--ai",
         action="store_true",
-        help="Bật phân tích nâng cao bằng AI (DeepSeek hoặc Gemini)",
+        help="Bật AI (DeepSeek, OpenAI, Gemini hoặc custom); gửi nội dung nguồn tới API đã chọn, có thể phát sinh phí",
     )
     parser.add_argument(
         "--gemini-key",
         type=str,
         default=None,
-        help="Khoá API Google Gemini (hoặc đặt biến môi trường GEMINI_API_KEY)",
+        help="Khoá Gemini cho CLI trực tiếp; tự bật AI. --serve/lịch chạy dùng GEMINI_API_KEY",
     )
     parser.add_argument(
         "--html", "--web",

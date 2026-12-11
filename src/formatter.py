@@ -122,6 +122,9 @@ def format_repo_card(analysis: RepoAnalysis, index: int, total: int, width: int 
 
     if status_badges:
         lines.append(f"{CYAN}│{RESET} " + "  ".join(status_badges))
+    if getattr(analysis, "grounding_score", None):
+        for note in _wrap_text("Grounding đo cấu trúc và dấu trích dẫn; chưa xác minh từng nhận định.", inner_width):
+            lines.append(f"{CYAN}│{RESET}{DIM}{note}{RESET}")
     if getattr(analysis, "maturity_signals", None):
         lines.append(f"{CYAN}│{RESET} {DIM}🔎 Tín hiệu độ hoàn thiện (chưa xác minh): {'; '.join(analysis.maturity_signals)}{RESET}")
 
@@ -268,7 +271,7 @@ def generate_markdown_report(analyses: List[RepoAnalysis], timeframe: str = "dai
         if getattr(a, "repo_type_badge", None):
             md.append(f"- **Loại dự án**: {a.repo_type_badge}")
         if getattr(a, "grounding_score", None):
-            md.append(f"- **🛡️ Phản biện & Xác thực (Grounding)**: `{a.grounding_score}/100`")
+            md.append(f"- **🛡️ Grounding (cấu trúc & dấu trích dẫn)**: `{a.grounding_score}/100`; chưa xác minh nội dung từng nhận định.")
         md.append(f"- **Phân loại**: `{a.category}`")
         md.append(f"- **Mô tả gốc**: *{a.description or 'Không có mô tả'}*")
         md.append("")
@@ -325,7 +328,7 @@ def generate_markdown_report(analyses: List[RepoAnalysis], timeframe: str = "dai
                     md.append("- " + item.replace("\n", "\n  "))
                 md.append("")
         if getattr(a, "grounding_critique", None):
-            md.extend(["#### 🛡️ Tự phản biện & Kiểm chứng khách quan", ""])
+            md.extend(["#### 🛡️ Nhận xét về cấu trúc & trích dẫn (heuristic)", ""])
             for c in a.grounding_critique:
                 md.append(f"- {c}")
             md.append("")

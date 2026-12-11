@@ -1,27 +1,28 @@
 # 🔥 GitHub Trending Analyzer (`gh-trending`)
 
 Tài liệu chức năng và bàn giao: [docs/CHUC_NANG_VA_HUONG_DAN.md](docs/CHUC_NANG_VA_HUONG_DAN.md).
+Cấu hình AI dùng chung cho CLI/dashboard: [docs/CAU_HINH_AI.md](docs/CAU_HINH_AI.md).
 Tạo bản ZIP mã nguồn: `python3 scripts/package_release.py` (đầu ra trong `dist/`).
 
-> Công cụ tự động thu thập và phân tích chuyên sâu các dự án trên [GitHub Trending](https://github.com/trending), trả lời câu hỏi: **"Dự án này làm gì, giải quyết bài toán nào, và tại sao nó lại đang hot?"** mỗi khi bạn gọi.
+> Công cụ thu thập các dự án trên [GitHub Trending](https://github.com/trending), đọc tài liệu để giải thích **dự án làm gì, giải quyết bài toán nào và phù hợp để thử nghiệm khi nào**. Nguyên nhân đang thịnh hành chỉ có thể kết luận khi có bằng chứng ngoài số stars.
 
 ---
 
 ## ✨ Tính năng nổi bật
 
 - 🚀 **Zero-Dependency:** Chạy trực tiếp bằng thư viện chuẩn của Python 3 (không cần cài thêm bất kỳ package ngoài nào).
-- 💡 **Nhận diện đối thủ thương mại (Alternative to...):** Tự động phát hiện các dự án thay thế mã nguồn mở cho các sản phẩm/SaaS thương mại đắt đỏ (`ElevenLabs`, `Notion`, `Datadog`, `Cursor`, `Postman`, `Firebase`...).
-- ⚡ **Nhận diện siêu bứt phá (Breakout & Velocity Score):** Tự động phát hiện các dự án mới nổi tăng trưởng thần tốc (`🔥 Breakout Star`, `⚡ High Velocity`, `🏛️ Established Giant`).
-- 🎯 **Cá nhân hóa theo sở thích (Watchlist & Match Score):** Cấu hình từ khoá, ngôn ngữ, chuyên mục yêu thích trong `watchlist.json` để tự động chấm điểm phù hợp (0-100%) và ưu tiên hiển thị.
+- 💡 **Nhận diện định vị thay thế thương mại (Alternative to...):** Tìm dấu hiệu trong mô tả/README về việc thay thế sản phẩm như `ElevenLabs`, `Notion`, `Datadog`, `Cursor`, `Postman`, `Firebase`; chưa kiểm chứng mức tương đương về tính năng, chất lượng hoặc chi phí.
+- ⚡ **Tín hiệu tăng stars (Breakout & Velocity Score):** Xếp nhóm theo stars trong kỳ và ước tính stars/ngày (`🔥 Breakout Star`, `⚡ High Velocity`, `🏛️ Established Giant`); nhãn không xác nhận tuổi repo hoặc nguyên nhân tăng stars.
+- 🎯 **Cá nhân hóa theo sở thích (Watchlist & Match Score):** Cấu hình từ khoá, ngôn ngữ, chuyên mục trong `watchlist.json` để chấm điểm heuristic 0–100 và ưu tiên hiển thị. Ký hiệu `% Match` trên giao diện là điểm quy đổi, chưa được hiệu chỉnh thành xác suất phù hợp.
 - 🏷️ **Phân loại loại Repository (Repo Type Taxonomy):** Tự động phân biệt bản chất dự án (`🛠️ Tool / App`, `📦 Library / SDK`, `🧠 AI Model / Weights`, `📚 Khóa học / Tài liệu`, `📋 Awesome List`, `📊 Dataset / Benchmark`) và áp dụng tiêu chuẩn đánh giá riêng, tránh đánh giá nhầm khóa học thành phần mềm sản xuất.
 - 🔎 **Tín hiệu độ hoàn thiện (Maturity):** Hiển thị dấu hiệu trong README; trạng thái thiếu dữ liệu được giữ riêng, còn tín hiệu triển khai không đồng nghĩa đã xác minh production.
-- 🛠️ **Trích xuất Tech Stack & Lệnh chạy thử nhanh (Quick Run):** Tự động nhận diện công nghệ nền tảng và lệnh một dòng copy chạy ngay (`docker run`, `pip install`, `npm`, `cargo`).
+- 🛠️ **Trích xuất Tech Stack & Lệnh chạy thử nhanh (Quick Run):** Nhận diện từ khóa công nghệ và trích lệnh cài/chạy từ README (`docker run`, `pip install`, `npm`, `cargo`). Lệnh chưa được chạy thử; cần đọc điều kiện cài đặt trong nguồn.
 - 🕰️ **Bộ nhớ quỹ đạo & Lịch sử (SQLite Temporal Memory):** Tự động ghi nhớ snapshot phân tích, nhận diện dự án mới nổi lần đầu (`🌱 Mới xuất hiện`) và dự án quay trở lại (`🔄 Đã gặp N lần`).
 - 👥 **Vòng phản hồi & Tự học sở thích (Adaptive Watchlist):** Đánh giá trực quan 👍/👎, gắn trạng thái nghiên cứu (`🔖 Muốn thử`, `✅ Đã thử`, `⏭️ Bỏ qua`) và tự động học từ khóa, ngôn ngữ bạn yêu thích để cập nhật watchlist.
 - 📚 **Cơ sở tri thức tự tiến hóa (Dynamic Knowledge Base):** Tự động nhận diện và nạp thêm các sản phẩm thương mại mới vào từ điển tri thức nội bộ mỗi khi quét qua repo mới.
 - 🧠 **Bộ máy phân tích tác dụng kép (Dual Engine):**
   - **Heuristic Engine (Mặc định):** Tự động phân tích cấu trúc README, trích xuất tính năng, chuyên ngành phù hợp, bài toán thực tế và phân loại tự động mà không cần API key.
-  - **AI Engine (DeepSeek / Gemini):** Kích hoạt bằng cờ `--ai` (hoặc `--provider deepseek` / `--provider gemini`) để sinh bản phân tích tiếng Việt chuyên sâu, giàu chi tiết kiến trúc và kịch bản ứng dụng thực tế.
+  - **AI Engine (DeepSeek / OpenAI / Gemini / Custom):** Dùng API của provider đã chọn để tổng hợp bằng tiếng Việt. `--ai`, provider cụ thể, key truyền qua cờ hoặc `--base-url` đều có thể bật AI; xem [cấu hình và điều kiện gọi API](docs/CAU_HINH_AI.md).
 - 🎨 **Giao diện đa dạng:**
   - **Terminal Card View:** Hiển thị thẻ bo viền màu sắc ANSI đẹp mắt với đầy đủ huy hiệu trạng thái.
   - **Interactive Mode (`-i`):** Menu tương tác chọn repo xem chi tiết hoặc mở thẳng trên trình duyệt.
@@ -41,13 +42,13 @@ Tạo bản ZIP mã nguồn: `python3 scripts/package_release.py` (đầu ra tro
 
 ### 2. Tìm các giải pháp thay thế mã nguồn mở cho SaaS thương mại (Alternative)
 ```bash
-# Chỉ hiển thị các dự án thay thế phần mềm thương mại (Notion, ElevenLabs, Datadog...)
+# Chỉ hiển thị dự án có dấu hiệu định vị thay thế phần mềm thương mại
 ./trending --alt
 ```
 
 ### 3. Ưu tiên xếp hạng theo danh sách sở thích (Watchlist)
 ```bash
-# Đọc sở thích từ watchlist.json và chấm điểm Match Score (0 - 100%)
+# Đọc sở thích từ watchlist.json và chấm điểm heuristic (0–100)
 ./trending --watchlist
 
 # Hoặc chấm điểm/lọc tức thì theo từ khóa tùy ý:
@@ -56,12 +57,16 @@ Tạo bản ZIP mã nguồn: `python3 scripts/package_release.py` (đầu ra tro
 
 ### 4. Lọc theo độ "chín" của dự án (Maturity)
 ```bash
-# Chỉ xem các dự án đã sẵn sàng triển khai (Production Ready)
+# Chỉ xem dự án có nhiều tín hiệu triển khai trong README (chưa xác minh)
 ./trending --min-maturity production
 
-# Xem các dự án từ Beta trở lên
+# Xem dự án có tín hiệu phát triển hoặc triển khai trong README (chưa xác minh)
 ./trending --min-maturity beta
 ```
+
+Các mức này chỉ dựa trên dấu hiệu trong README, chưa xác minh CI, license áp
+dụng, độ ổn định hoặc bảo mật. Thiếu dữ liệu được giữ ở mức `unknown`; các loại
+course/list/dataset được đánh giá riêng.
 
 ### 5. Lọc theo loại Repository (Repo Type)
 ```bash
@@ -113,34 +118,46 @@ Trong chế độ này, bạn có thể:
 ./trending --since weekly --watchlist -o weekly_report.md
 ```
 
-### 10. Phân tích bằng AI chuyên sâu (DeepSeek & Gemini)
-Hỗ trợ cả **DeepSeek API** (`deepseek-chat`, `deepseek-reasoner`) và **Google Gemini API** để phân tích sâu kiến trúc, luồng dữ liệu, kịch bản ứng dụng và hỏi đáp:
+### 10. Phân tích bằng AI (DeepSeek, OpenAI, Gemini và API tương thích)
+
+Xem [hướng dẫn cấu hình AI](docs/CAU_HINH_AI.md) để chọn provider, API key,
+model, base URL và biết thao tác nào phát sinh request. Model được chọn theo
+`--model`, rồi biến model của provider, rồi mặc định của provider đó.
+
+Ví dụ PowerShell trên Windows:
+
+```powershell
+$env:DEEPSEEK_API_KEY = "your_deepseek_api_key"
+py -3 gh_trending.py --ai --provider deepseek --deep --limit 5
+```
+
+Ví dụ macOS/Linux:
+
 ```bash
-# Cách 1: Dùng DeepSeek API (khuyên dùng để phân tích kỹ thuật chuyên sâu)
 export DEEPSEEK_API_KEY="your_deepseek_api_key"
 ./trending --ai --provider deepseek --deep --limit 5
-
-# Hoặc truyền trực tiếp API key & chọn model DeepSeek Reasoner (R1):
-./trending --deepseek-key "sk-..." --model deepseek-reasoner --limit 5
-
-# Hoặc bật Web Dashboard với DeepSeek:
-./trending --serve --ai --provider deepseek
-
-# Hoặc truyền trực tiếp trong Dashboard: mở ⚙️ Tùy chọn -> chọn DeepSeek AI & dán API key phiên
 ```
-Nếu bạn có `GEMINI_API_KEY`, bạn có thể xuất biến môi trường hoặc truyền trực tiếp:
-```bash
-export GEMINI_API_KEY="your_api_key_here"
-./trending --ai --limit 5
-```
+
+AI có thể phát sinh phí theo tài khoản provider. Chỉ đặt API key trong môi
+trường chưa bật AI cho CLI; chọn provider cụ thể hoặc truyền key/base URL qua
+cờ cũng có thể bật AI dù thiếu `--ai`. Với `--serve` và lịch chạy, dùng biến
+môi trường cho key/base URL; các giá trị key/base URL qua cờ hiện chưa được
+chuyển vào hai luồng đó. Dashboard cho phép chọn AI riêng trong **⚙️ Tùy chọn**.
 
 ### 11. Hệ thống AI Dynamic Few-Shot & Tự phản biện (Grounded Self-Critique)
-Khi phân tích bằng AI (`--ai`), công cụ sử dụng kiến trúc học hỏi động và phản biện đa tầng:
-- **Dynamic Few-Shot Learning**: Tự động tra cứu `data/history.db` để lấy các repository bạn từng bấm 👍 (thích) làm ví dụ chuẩn mực đưa vào ngữ cảnh Gemini. Nếu chưa có feedback, hệ thống kích hoạt bộ mẫu chuẩn khắt khe từ `RESEARCH_SAMPLE_VI.md` (`NVIDIA/OpenShell`, `debpalash/VoiceStudio`, `astral-sh/uv`).
-- **Grounded Self-Critique Engine**:
-  - Tự động phát hiện và làm mềm các từ ngữ tiếp thị, tuyên bố tuyệt đối hóa không có benchmark (như *"tốt nhất hiện nay"*, *"thay đổi thế giới"*, *"hoàn hảo 100%"*).
-  - Kiểm tra độ phủ của trích dẫn nguồn `[S1]`, `[S2]`, bắt buộc nêu rõ giới hạn kỹ thuật và phương pháp đo lường thử nghiệm.
-  - Chấm điểm chất lượng phản biện **Grounding Quality Score** (40 – 100/100) và xuất chi tiết phản biện trên cả Terminal, Markdown report và Web Dashboard.
+
+- **Dynamic Few-Shot**: Tra cứu `data/history.db` để lấy bản phân tích repo đã
+  bấm 👍 làm ví dụ cho provider đang dùng. Nếu chưa có mẫu phù hợp, dùng bộ mẫu
+  trong `src/few_shot.py`; nội dung mẫu cũng được đưa vào request AI.
+- **Grounding Score (40–100/100 khi được chấm)**: Kiểm tra bằng heuristic sự
+  hiện diện của dấu trích dẫn như `[S1]`, `[S2]`, giới hạn, kịch bản đánh giá,
+  thông tin còn thiếu và một số từ ngữ tuyệt đối hóa. Bộ xử lý cũng làm mềm
+  một số câu tiếp thị và bổ sung lưu ý chung khi thiếu mục giới hạn.
+
+Điểm Grounding phản ánh cấu trúc và dấu hiệu trích dẫn. Bộ chấm hiện chưa đối
+chiếu ID nguồn với danh sách nguồn hoặc xác nhận đoạn nguồn chứng minh từng
+nhận định. Điểm cao vẫn có thể đi kèm nhận định sai. Đọc nguồn và thử nghiệm
+trên môi trường mục tiêu trước khi quyết định áp dụng.
 
 ### 12. Lập lịch tự động định kỳ (Scheduler Automation & Webhooks)
 Tự động hóa hoàn toàn quy trình theo dõi GitHub Trending mỗi ngày:
@@ -170,7 +187,11 @@ Bạn có thể đặt bất kỳ câu hỏi kỹ thuật nào về một reposi
   ask 2 So sánh với LangChain thì điểm khác biệt là gì?
   ask 3 Lệnh cài đặt nhanh và cấu hình phần cứng ra sao?
   ```
-- **Hỗ trợ 2 chế độ**: Tự động trả lời qua AI (`--ai`) hoặc trích xuất ngữ nghĩa chuẩn xác offline từ tài liệu dự án mà không cần API key.
+- **Dashboard**: Q&A dùng AI hoặc heuristic theo lựa chọn trong **⚙️ Tùy chọn**;
+  xem engine thực sự trả lời. Heuristic tìm nội dung liên quan trong README và
+  bản phân tích; khi thiếu cache, công cụ vẫn thử tải README từ GitHub.
+- **Terminal**: Lệnh `ask` hiện dùng heuristic, kể cả khi danh sách được phân
+  tích bằng `--ai`; cấu hình AI của bước phân tích chưa được chuyển vào menu.
 
 ---
 
@@ -219,9 +240,9 @@ python3 -m unittest discover tests
 ./trending --refresh-cache --limit 5
 
 # AI diễn giải tiếng Việt, giải thích cơ chế và use cases, dẫn nguồn [S1], [S2]
-# Chỉ bật --ai khi muốn sử dụng API của bạn; có thể phát sinh phí của provider.
+# Dùng API Gemini của bạn; có thể phát sinh phí theo tài khoản provider.
 export GEMINI_API_KEY="your_api_key_here"
-./trending --deep --ai --model gemini-3.1-flash-lite --limit 5 --web -o deep_report.md
+./trending --deep --ai --provider gemini --limit 5 --web -o deep_report.md
 ```
 
 Phân tích mới gồm: cơ chế/kiến trúc, ví dụ và cách đánh giá, giới hạn, điều kiện
@@ -232,15 +253,26 @@ và evidence trích từ tài liệu. Báo cáo ghi engine đã thực sự sử
 Không dùng AI: trích nguyên văn các section liên quan (có thể bằng tiếng Anh),
 không tự tạo các lời khen hoặc khẳng định thiếu bằng chứng. Dùng AI: tổng hợp
 và diễn giải tiếng Việt, nhưng vẫn cần kiểm tra các suy luận và dẫn nguồn.
-Công cụ đọc tài liệu, không chạy code repo hoặc xác minh benchmark.
-`--deep` không kết hợp với `--no-readme`. Tài liệu nằm ngoài repo, source code
-và release/news chưa được thu thập tự động. API GitHub không xác thực có thể
-rate limit; lỗi nguồn và fallback AI được ghi rõ. Chế độ thường dùng cache README
+Công cụ đọc nguồn, chưa chạy code repo hoặc xác minh benchmark.
+`--deep` không kết hợp với `--no-readme`; chế độ này đọc README mới, metadata và
+tối đa 3 tài liệu văn bản được README liên kết trong cùng repo. Khi kết hợp AI,
+công cụ còn lấy cây thư mục và tối đa 2 file cấu hình/điểm vào chương trình,
+với giới hạn nội dung đưa vào ngữ cảnh. Chưa đọc toàn bộ source code hoặc tự
+thu thập tài liệu ngoài repo.
+
+Khi có bước tải README, pipeline còn thử lấy release mới nhất (hoặc tag nếu
+không có release) và thông tin hoạt động cộng đồng để hiển thị riêng sau bước
+phân tích. Các dữ liệu đó chưa tự động được đưa vào ngữ cảnh AI hoặc chứng
+minh nguyên nhân tăng stars. Cache release/hoạt động chưa có TTL; `--deep`
+bỏ qua cache này. `--refresh-cache` chỉ áp dụng cho README.
+
+API GitHub không xác thực có thể rate limit; lỗi nguồn và fallback AI của bước
+phân tích được ghi nhận. Chế độ thường dùng cache README
 tối đa 24 giờ (có thể đặt `GH_TRENDING_README_CACHE_TTL` theo giây).
 `--refresh-cache` thử tải mới; nếu mạng lỗi, cache cũ có thể được dùng lại nhưng
 được đánh dấu stale cùng tuổi cache. Chế độ deep yêu cầu tải lại và không fallback.
 
-Model đọc từ `--model`, rồi `GEMINI_MODEL`, mặc định `gemini-3.1-flash-lite`.
+Provider/model và nội dung gửi API được mô tả trong [cấu hình AI](docs/CAU_HINH_AI.md).
 File `.env.example` là mẫu; chương trình đọc biến môi trường, không tự nạp `.env`.
 
 Launcher dùng `python3` trên PATH. Có thể chọn interpreter riêng bằng
@@ -254,8 +286,8 @@ cần cấu hình certificate cho interpreter; công cụ không tắt xác minh
 # Mặc định mở http://127.0.0.1:8766/; Ctrl+C để dừng.
 # Đọc thêm tài liệu liên kết khi tìm kiếm:
 ./trending --serve --deep
-# Nếu muốn diễn giải bằng API Gemini của bạn:
-./trending --serve --deep --ai
+# Đặt GEMINI_API_KEY trong môi trường, rồi chọn Gemini làm mặc định server:
+./trending --serve --deep --ai --provider gemini
 ```
 
 Dashboard local có **Từ khóa**, **Số lượng project** (1–30), **Ngôn ngữ**,
@@ -285,7 +317,10 @@ Server chỉ bind `127.0.0.1`, không phục vụ file workspace hoặc API key.
 Có thể đổi port bằng `--port 8767`, tắt tự mở tab bằng `--no-browser`.
 `GITHUB_TOKEN` tùy chọn được đọc ở server để gửi request tới GitHub; kết quả
 luôn giới hạn ở repository công khai. Không cần API key để tìm GitHub và dùng
-heuristic. AI chỉ bật khi chạy server với `--ai`.
+heuristic. Dashboard có thể gọi AI theo provider trong **⚙️ Tùy chọn** dù server
+không có `--ai`. Checkbox **Dùng AI cho cả danh sách tìm kiếm** mặc định tắt;
+chỉ bật khi muốn gọi AI cho danh sách. Nút phân tích AI trên từng thẻ và Q&A
+có đường gọi riêng; xem [điều kiện kích hoạt và cách chọn provider](docs/CAU_HINH_AI.md).
 
 Dashboard HTML xuất bằng `--web` vẫn là snapshot và chỉ lọc dữ liệu đã tải.
 Muốn lấy project mới trực tiếp từ nút Tìm kiếm, dùng chế độ `--serve`.

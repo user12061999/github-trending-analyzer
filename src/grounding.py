@@ -1,7 +1,8 @@
-"""Grounded Self-Critique & Anti-Hallucination Sanitizer.
+"""Heuristic review of analysis structure, citation markers, and promotional terms.
 
-Enforces citation markers [S1], [S2], scrubs or soft-tones unsubstantiated hype,
-validates technical limitations, and produces an objective Grounding Quality Score.
+Counts source markers, checks for limitations and evaluation examples, and softens
+some hype phrases. Scores do not verify source IDs or whether claims follow from
+source content, and are not calibrated measures of factual accuracy.
 """
 
 import re
@@ -48,7 +49,7 @@ def soften_hype_phrases(text: str) -> str:
 
 
 def count_citations(texts: List[str]) -> int:
-    """Count how many items contain valid document source citations."""
+    """Count items with a recognized citation marker, without verifying the source."""
     count = 0
     for t in texts:
         if isinstance(t, str) and CITATION_PATTERN.search(t):
@@ -126,7 +127,7 @@ def evaluate_grounding(analysis_obj_or_dict: Any) -> Tuple[int, List[str]]:
     score = max(40, min(100, score))
 
     if not critique:
-        critique.append("Bản phân tích đạt tiêu chuẩn chặt chẽ, trích dẫn đầy đủ và phân biệt rõ tuyên bố của tác giả với kiểm chứng thực tế.")
+        critique.append("Bản phân tích đáp ứng các quy tắc heuristic về cấu trúc, dấu trích dẫn và kịch bản đánh giá; chưa xác minh ID nguồn hoặc nội dung từng nhận định.")
 
     return score, critique
 
