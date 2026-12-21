@@ -183,9 +183,10 @@ Trong dashboard, checkbox **Dùng AI cho cả danh sách tìm kiếm** mặc đ�
 khi tắt, tìm kiếm không gọi AI mới cho cả danh sách dù server có `--ai`.
 Dashboard có thể khôi phục bản phân tích AI đã lưu tối đa 24 giờ. Nút AI trên
 từng thẻ và Q&A dùng lựa chọn trong **⚙️ Tùy chọn**, có thể gọi API dù server
-không khởi động với `--ai`. Nút AI riêng hiện dùng DeepSeek/deepseek-chat nếu
-đang chọn **Mặc định server** hoặc **Chỉ Heuristic**; chọn provider cụ thể nếu
-muốn dùng provider khác. Q&A vẫn tôn trọng lựa chọn **Chỉ Heuristic**.
+không khởi động với `--ai` khi chọn provider AI cụ thể. Nút từng thẻ dùng đúng
+provider/model đã chọn; **Mặc định server** giữ cấu hình server và báo lỗi nếu
+AI chưa bật. **Chỉ Heuristic** vô hiệu hóa nút AI từng thẻ và dùng heuristic
+cho Q&A. Cấu hình custom cũ không được gửi khi chọn provider khác.
 
 Tìm kiếm/heuristic gửi request tới GitHub. AI gửi nội dung nguồn được chọn và
 mẫu phân tích vào API riêng của provider, có thể phát sinh phí theo tài khoản.

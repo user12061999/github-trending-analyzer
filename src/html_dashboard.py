@@ -3110,8 +3110,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 chatEmptyAns: "Không có câu trả lời.",
                 chatError: "❌ Lỗi khi hỏi đáp: ",
                 chatBtnText: "💬 Hỏi đáp",
-                btnDeepSeek: "🧠 Phân tích DeepSeek",
-                btnDeepSeekTitle: "Yêu cầu AI riêng, có thể phát sinh phí. Nếu chọn Mặc định server hoặc Chỉ Heuristic, nút này dùng DeepSeek/deepseek-chat.",
+                btnDeepSeek: "🧠 Phân tích AI",
+                btnDeepSeekTitle: "Dùng provider/model đã chọn; Mặc định server theo cấu hình server. Chỉ Heuristic không gọi AI. Có thể phát sinh phí.",
                 btnDeepSeekLoading: "⏳ Đang phân tích AI...",
                 btnDeepSeekDone: "🧠 Phân tích lại (AI)",
                 tagAiDeepSeek: "🧠 DeepSeek AI",
@@ -3385,8 +3385,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 chatEmptyAns: "No answer found.",
                 chatError: "❌ Q&A error: ",
                 chatBtnText: "💬 Q&A",
-                btnDeepSeek: "🧠 DeepSeek Analyze",
-                btnDeepSeekTitle: "Request AI for this project; charges may apply. Server Default or Heuristic Only uses DeepSeek/deepseek-chat for this button.",
+                btnDeepSeek: "🧠 Analyze with AI",
+                btnDeepSeekTitle: "Use the selected provider/model; Server Default follows server settings. Heuristic Only does not call AI. Charges may apply.",
                 btnDeepSeekLoading: "⏳ Analyzing with AI...",
                 btnDeepSeekDone: "🧠 Re-analyze (AI)",
                 tagAiDeepSeek: "🧠 DeepSeek AI",
@@ -3982,7 +3982,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                                 <button type="button" class="btn-rate btn-dislike ${{raw.user_rating === -1 ? 'active' : ''}}" title="Not useful" data-action="dislike">👎</button>
                                 <button type="button" class="btn-rate btn-bookmark ${{isBookmarked ? 'active' : ''}}" title="${{isBookmarked ? t.btnBookmarked : t.btnBookmark}}" data-repo="${{r.name}}">🔖 <span class="bm-label">${{isBookmarked ? t.btnBookmarked : t.btnBookmark}}</span></button>
                                 <button type="button" class="btn-chat" title="${{t.chatBtnText}}">${{t.chatBtnText}}</button>
-                                ${{searchEndpoint ? `<button type="button" class="btn-deepseek ${{isAiAnalyzed ? 'done' : ''}}" title="${{t.btnDeepSeekTitle}}">${{isAiAnalyzed ? t.btnDeepSeekDone : t.btnDeepSeek}}</button>` : ''}}
+                                ${{searchEndpoint ? `<button type="button" class="btn-deepseek ${{isAiAnalyzed ? 'done' : ''}}" title="${{t.btnDeepSeekTitle}}" ${{document.getElementById('aiProvider')?.value === 'heuristic' ? 'disabled' : ''}}>${{isAiAnalyzed ? t.btnDeepSeekDone : t.btnDeepSeek}}</button>` : ''}}
                                 <button type="button" class="btn-similar" onclick="openSimilarModal('${{escapeText(raw.name)}}', ${{idx}})" title="${{t.btnSimilarTitle}}">
                                     <span>🔎</span> <span class="similar-label">${{t.btnSimilar}}</span>
                                 </button>
@@ -4274,15 +4274,14 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 if (dsBtn) {{
                     dsBtn.addEventListener('click', async () => {{
                         if (dsBtn.disabled) return;
+                        const aiOpts = getSelectedAiOptions();
+                        if (aiOpts.ai_provider === 'heuristic') return;
                         const origHtml = dsBtn.innerHTML;
                         dsBtn.disabled = true;
                         dsBtn.textContent = t.btnDeepSeekLoading;
                         if (dsStatusBox) {{ dsStatusBox.style.display = 'none'; dsStatusBox.textContent = ''; }}
 
                         try {{
-                            const aiOpts = getSelectedAiOptions();
-                            const chosenProv = (aiOpts.ai_provider && aiOpts.ai_provider !== 'heuristic') ? aiOpts.ai_provider : 'deepseek';
-                            const chosenModel = aiOpts.ai_model || (chosenProv === 'deepseek' ? 'deepseek-chat' : undefined);
                             const reqBody = {{
                                 name: raw.name,
                                 url: raw.url,
@@ -4298,11 +4297,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                                 hn_url: raw.hn_url,
                                 growth: raw.growth,
                                 deep: true,
-                                ai_provider: chosenProv,
+                                ...aiOpts,
                             }};
-                            if (chosenModel) reqBody.ai_model = chosenModel;
-                            if (aiOpts.ai_base_url) reqBody.ai_base_url = aiOpts.ai_base_url;
-                            if (aiOpts.ai_api_key) reqBody.ai_api_key = aiOpts.ai_api_key;
 
                             const res = await fetch('/api/analyze-repo', {{
                                 method: 'POST',
@@ -4333,12 +4329,6 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                                     keyBtn.textContent = t.btnEnterDsKey;
                                     keyBtn.addEventListener('click', () => {{
                                         toggleAdvancedSearch(true);
-                                        const provEl = document.getElementById('aiProvider');
-                                        if (provEl && (provEl.value === 'server' || provEl.value === 'heuristic')) {{
-                                            provEl.value = 'deepseek:deepseek-chat';
-                                            onAiProviderChange();
-                                            updateAdvancedBadge();
-                                        }}
                                         const keyEl = document.getElementById('aiApiKey');
                                         if (keyEl) {{
                                             keyEl.scrollIntoView({{ behavior: 'smooth', block: 'center' }});
@@ -4773,6 +4763,9 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             const showCustom = (raw === 'custom');
             if (baseField) baseField.style.display = showCustom ? 'flex' : 'none';
             if (modelField) modelField.style.display = (showCustom || raw === 'openai' || raw === 'gemini') ? 'flex' : 'none';
+            document.querySelectorAll('.btn-deepseek').forEach(button => {{
+                button.disabled = raw === 'heuristic';
+            }});
             saveSessionAiSettings();
         }}
 
@@ -4858,14 +4851,12 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             if (raw.includes(':')) {{
                 const parts = raw.split(':');
                 opts.ai_provider = parts[0];
-                opts.ai_model = customMod || parts[1];
+                opts.ai_model = parts[1];
             }} else if (raw !== 'server') {{
                 opts.ai_provider = raw;
-                if (customMod) opts.ai_model = customMod;
-            }} else if (customMod) {{
-                opts.ai_model = customMod;
+                if (raw === 'custom' && customMod) opts.ai_model = customMod;
             }}
-            if (customBase) opts.ai_base_url = customBase;
+            if (raw === 'custom' && customBase) opts.ai_base_url = customBase;
             if (key) opts.ai_api_key = key;
             return opts;
         }}

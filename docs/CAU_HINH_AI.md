@@ -22,10 +22,11 @@ cho cả danh sách, kể cả khi server chạy với `--ai`. Dashboard có th�
 bản phân tích AI đã lưu trong SQLite tối đa 24 giờ; thấy nhãn AI không có nghĩa
 vừa phát sinh một request mới. Chế độ tìm kiếm sâu bỏ qua cache phân tích AI này.
 
-Nút phân tích AI trên từng thẻ là một yêu cầu AI riêng: nếu đang chọn
-**Mặc định server** hoặc **Chỉ Heuristic**, nút này hiện dùng
-`deepseek` / `deepseek-chat`. Muốn dùng provider khác, chọn provider cụ thể trước
-khi bấm. Lựa chọn **Chỉ Heuristic** vẫn áp dụng cho Q&A.
+Nút phân tích AI trên từng thẻ dùng provider/model đang chọn. **Mặc định server**
+giữ cấu hình AI của server; nếu server chưa bật AI và không có key/base URL tạm,
+request báo AI đang tắt. Chọn provider cụ thể để bật AI cho riêng request đó.
+**Chỉ Heuristic** vô hiệu hóa nút AI từng thẻ; server cũng từ chối request AI
+có lựa chọn này, kể cả khi có key hoặc server đã bật AI. Q&A dùng heuristic.
 
 ## 2. Provider, API key, model và endpoint
 
@@ -114,8 +115,12 @@ vẫn có thể bật trạng thái AI, nên server/lịch có thể dùng key t
 Với server và lịch chạy, đặt key/base URL qua các biến trong bảng ở mục 2.
 Dashboard còn cho nhập provider, key tạm và cấu hình custom cho từng request
 trong **⚙️ Tùy chọn**. Provider/model được gửi trong request ghi đè mặc định
-server; nếu không có model request, `--model` của server được dùng trước biến
-model của provider. Khi đổi provider, chọn model tương ứng.
+server. Với **Mặc định server**, model của server được giữ. Nếu chọn provider
+khác provider cấu hình server và không gửi model, dùng biến model/mặc định của
+provider mới; model của server chỉ được kế thừa khi chọn cùng provider.
+Các lựa chọn provider có sẵn trên dashboard gửi model ghi trong lựa chọn đó.
+Model và base URL trong ô custom chỉ được gửi khi chọn **Custom**, tránh dùng
+lại giá trị custom cũ khi chuyển provider.
 
 Key tạm được lưu trong `sessionStorage` của tab và gửi tới server local để gọi
 provider. Nút **Xóa API Key phiên** xóa key tạm; nếu môi trường server vẫn có

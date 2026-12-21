@@ -993,22 +993,24 @@ def resolve_ai_provider(
     return "gemini", (api_key or gm_key), resolved_model
 
 
-def _extract_json_object_text(raw_text: str) -> str:
-    """Strip markdown code fences and isolate the JSON object returned by an LLM."""
-    text = (raw_text or "").strip()
-    if text.startswith("```json"):
-        text = text[7:]
-    elif text.startswith("```"):
-        text = text[3:]
-    if text.endswith("```"):
-        text = text[:-3]
-    text = text.strip()
-    if text and not text.startswith("{"):
-        start = text.find("{")
-        end = text.rfind("}")
-        if start != -1 and end != -1 and end > start:
-            text = text[start : end + 1]
-    return text
+def _parse_analysis_json(raw_text: str, provider: str) -> dict:
+    """Allow Markdown wrappers and literal line breaks in Mermaid strings."""
+    text = (raw_text or "").lstrip("\ufeff \t\r\n")
+    if not text:
+        raise AIProviderError(f"AI ({provider}) trả về nội dung trống. Hãy thử lại.", provider=provider)
+    start = text.find("{")
+    if start > 0 and not text.startswith(('[', '"')):
+        text = text[start:]
+    try:
+        parsed, end = json.JSONDecoder(strict=False).raw_decode(text)
+    except json.JSONDecodeError as exc:
+        raise AIProviderError(
+            f"AI ({provider}) trả về JSON không hợp lệ ở dòng {exc.lineno}, cột {exc.colno}. Hãy thử lại.",
+            provider=provider,
+        ) from exc
+    if not isinstance(parsed, dict) or text[end:].lstrip().startswith(('{', '[', ',')):
+        raise AIProviderError(f"AI ({provider}) cần trả về đúng một đối tượng JSON.", provider=provider)
+    return parsed
 
 
 def call_ai_completion_with_usage(
@@ -1036,8 +1038,11 @@ def call_ai_completion_with_usage(
         is_reasoning = any(tag in model.lower() for tag in ("reasoner", "o1", "o3", "o4"))
         if not is_reasoning:
             payload["temperature"] = temperature
-            if json_mode and provider in ("deepseek", "openai"):
-                payload["response_format"] = {"type": "json_object"}
+        if json_mode and (provider == "deepseek" or (provider == "openai" and not is_reasoning)):
+            payload["response_format"] = {"type": "json_object"}
+        if json_mode and provider == "deepseek":
+            # Reasoner counts reasoning and the final JSON against the same limit.
+            payload["max_tokens"] = 32768 if is_reasoning else 8192
         headers = {
             "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key}",
@@ -1065,8 +1070,10 @@ def call_ai_completion_with_usage(
     req = urllib.request.Request(endpoint, data=data, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=req_timeout) as resp:
-            body = resp.read().decode("utf-8")
+            body = resp.read().decode("utf-8-sig")
             result = json.loads(body)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise AIProviderError(f"API ({provider}) trả về phản hồi HTTP không phải JSON hợp lệ.", provider=provider) from exc
     except urllib.error.HTTPError as exc:
         raise _format_http_ai_error(exc, provider, model) from exc
 
@@ -1083,7 +1090,14 @@ def call_ai_completion_with_usage(
                 "total_tokens": int(raw_usage.get("total_tokens") or 0),
                 "cached_tokens": int(cached or 0),
             }
-        return result["choices"][0]["message"]["content"].strip(), usage
+        choice = result["choices"][0]
+        content = (choice["message"].get("content") or "").strip()
+        if json_mode and choice.get("finish_reason") == "length":
+            try:
+                _parse_analysis_json(content, provider)
+            except AIProviderError as exc:
+                raise AIProviderError(f"AI ({provider}) bị cắt phản hồi do giới hạn token. Hãy thử phân tích ngắn hơn.", provider=provider) from exc
+        return content, usage
 
     raw_meta = result.get("usageMetadata")
     if isinstance(raw_meta, dict):
@@ -1209,6 +1223,9 @@ Nội dung trích xuất từ README, cấu trúc code/manifest và tài liệu 
 \"\"\"
 
 Hãy noi theo tiêu chuẩn khách quan, dẫn chứng nguồn [S1], [S2] và tư duy phản biện sắc bén của ví dụ mẫu trên để phân tích thật kỹ và thực dụng.
+Chỉ trả về một đối tượng JSON. Escape dấu nháy kép và xuống dòng trong chuỗi.
+Giới hạn toàn bộ câu trả lời trong 900 từ, mỗi danh sách tối đa 3 mục ngắn gọn.
+Vẽ sơ đồ Mermaid 5-8 bước trong architecture_mermaid theo ví dụ cú pháp sau.
 Trả về JSON đúng cấu trúc sau:
 {{
   "category": "Tên danh mục công nghệ ngắn gọn (ví dụ: AI & Machine Learning, Developer Tooling & CLI, Web & Frontend...)",
@@ -1232,7 +1249,7 @@ Trả về JSON đúng cấu trúc sau:
   "adoption_notes": ["Hệ điều hành, dependencies, GPU/API key, license, cách tích hợp nếu nguồn xác nhận [S1]"],
   "comparisons": ["Khác biệt có căn cứ so với giải pháp nguồn nhắc tới [S1]"],
   "research_gaps": ["Câu hỏi kỹ thuật chưa thể trả lời từ nguồn"],
-  "architecture_mermaid": "Sơ đồ Mermaid flowchart TD hoặc LR ngắn gọn (5-8 bước) mô tả pipeline từ Input -> Processing -> Output của dự án. Chỉ dùng cú pháp flowchart hợp lệ, quote các node [\"...\"]"
+  "architecture_mermaid": "flowchart TD\\nA[\\\"Input\\\"] --> B[\\\"Processing\\\"] --> C[\\\"Output\\\"]"
 }}
 """
 
@@ -1248,10 +1265,7 @@ Trả về JSON đúng cấu trúc sau:
             timeout=90 if resolved_provider in ("deepseek", "openai", "custom") else 60,
             base_url=base_url,
         )
-        parsed = json.loads(_extract_json_object_text(text_resp))
-
-        if not isinstance(parsed, dict):
-            raise ValueError("AI response must be an object")
+        parsed = _parse_analysis_json(text_resp, resolved_provider)
         list_fields = ("key_features", "use_cases", "how_it_works", "practical_examples", "limitations", "adoption_notes", "comparisons", "research_gaps")
         for field_name in list_fields:
             value = parsed.get(field_name, [])

@@ -315,7 +315,7 @@ class TestGitHubSearch(unittest.TestCase):
         self.assertTrue(kw['use_ai'])
         self.assertTrue(kw['deep'])
         self.assertEqual(kw['provider'], 'deepseek')
-        self.assertEqual(kw['deepseek_api_key'], 'sk-single-ds')
+        self.assertEqual(kw['api_key'], 'sk-single-ds')
 
         analyze.return_value = RepoAnalysis(
             'team/tool', 'team', 'tool', 'https://github.com/team/tool',
@@ -323,7 +323,64 @@ class TestGitHubSearch(unittest.TestCase):
             engine_used='heuristic',
         )
         with self.assertRaises(RuntimeError):
-            analyze_single_repo({'name': 'team/tool', 'ai_api_key': 'sk-single-ds'})
+            analyze_single_repo({'name': 'team/tool', 'ai_provider': 'deepseek', 'ai_api_key': 'sk-single-ds'})
+
+    @patch('src.search_server.analyze_repository')
+    def test_single_repo_respects_server_ai_defaults_and_disabled_modes(self, analyze):
+        import os
+        from src.search_server import analyze_single_repo
+
+        analyze.return_value = RepoAnalysis(
+            'team/tool', 'team', 'tool', 'https://github.com/team/tool',
+            'Python', '500', '10', 'daily', 'Desc', 'AI', 'Purpose',
+            engine_used='ai (gemini: server-model)',
+        )
+        with patch.dict(os.environ, {'GEMINI_API_KEY': 'server-key', 'DEEPSEEK_API_KEY': 'other-key'}, clear=True):
+            analyze_single_repo({'name': 'team/tool', 'ai_provider': 'server'},
+                                default_provider='gemini', default_model='server-model', default_use_ai=True)
+            self.assertEqual(analyze.call_args.kwargs['provider'], 'gemini')
+            self.assertEqual(analyze.call_args.kwargs['model'], 'server-model')
+            self.assertEqual(analyze.call_args.kwargs['api_key'], 'server-key')
+            analyze.reset_mock()
+            for payload, enabled in [
+                ({'name': 'team/tool'}, False),
+                ({'name': 'team/tool', 'ai_provider': 'heuristic', 'ai_api_key': 'session-key'}, True),
+            ]:
+                with self.subTest(payload=payload), self.assertRaises(ValueError):
+                    analyze_single_repo(payload, default_provider='gemini', default_use_ai=enabled)
+                analyze.assert_not_called()
+
+    @patch('src.search_server.analyze_repository')
+    def test_single_repo_explicit_provider_does_not_inherit_other_provider_model(self, analyze):
+        import os
+        from src.search_server import analyze_single_repo
+
+        analyze.return_value = RepoAnalysis(
+            'team/tool', 'team', 'tool', 'https://github.com/team/tool',
+            'Python', '500', '10', 'daily', 'Desc', 'AI', 'Purpose',
+            engine_used='ai (openai: provider-model)',
+        )
+        with patch.dict(os.environ, {'OPENAI_MODEL': 'provider-model'}, clear=True):
+            analyze_single_repo({'name': 'team/tool', 'ai_provider': 'openai', 'ai_api_key': 'session-key'},
+                                default_provider='gemini', default_model='gemini-server-model')
+            self.assertEqual(analyze.call_args.kwargs['provider'], 'openai')
+            self.assertEqual(analyze.call_args.kwargs['model'], 'provider-model')
+            self.assertEqual(analyze.call_args.kwargs['api_key'], 'session-key')
+
+    @patch('src.search_server.analyze_repository')
+    def test_single_repo_server_auto_resolves_session_key_for_selected_environment_provider(self, analyze):
+        import os
+        from src.search_server import analyze_single_repo
+
+        analyze.return_value = RepoAnalysis(
+            'team/tool', 'team', 'tool', 'https://github.com/team/tool',
+            'Python', '500', '10', 'daily', 'Desc', 'AI', 'Purpose',
+            engine_used='ai (openai: gpt-4o-mini)',
+        )
+        with patch.dict(os.environ, {'AI_PROVIDER': 'openai'}, clear=True):
+            analyze_single_repo({'name': 'team/tool', 'ai_api_key': 'session-key'}, default_use_ai=True)
+            self.assertEqual(analyze.call_args.kwargs['provider'], 'openai')
+            self.assertEqual(analyze.call_args.kwargs['api_key'], 'session-key')
 
     def test_dashboard_has_per_card_deepseek_button(self):
         html = generate_html_dashboard([], search_endpoint='/api/search')

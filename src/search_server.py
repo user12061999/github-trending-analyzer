@@ -114,7 +114,8 @@ def _resolve_request_ai_options(payload, default_use_ai=False, default_provider=
         req_use_ai = bool(default_use_ai or ai_api_key or ai_base_url)
         req_provider = default_provider
 
-    req_model = ai_model or default_model
+    explicit_provider = ai_provider in ('deepseek', 'openai', 'gemini', 'custom')
+    req_model = ai_model or (default_model if not explicit_provider or ai_provider == default_provider else None)
     return req_use_ai, req_provider, req_model, ai_api_key, ai_base_url
 
 
@@ -245,7 +246,7 @@ def search_and_analyze(payload, use_ai=False, model=None, watchlist=None, refres
             'scope': scope if (not trending and source != 'hn') else None,
             'source': source}
 
-def analyze_single_repo(payload, default_model=None, watchlist=None, default_provider='deepseek'):
+def analyze_single_repo(payload, default_model=None, watchlist=None, default_provider=None, default_use_ai=False):
     """Run deep AI analysis (DeepSeek/OpenAI/Custom/Gemini) on a single selected repository."""
     if not isinstance(payload, dict):
         raise ValueError('Dữ liệu repository không hợp lệ.')
@@ -273,18 +274,14 @@ def analyze_single_repo(payload, default_model=None, watchlist=None, default_pro
         topics=[t for t in (payload.get('topics') or []) if isinstance(t, str)][:15],
     )
 
-    _, req_provider, req_model, req_api_key, req_base_url = _resolve_request_ai_options(
-        payload, default_use_ai=True, default_provider=default_provider, default_model=default_model
+    req_use_ai, req_provider, req_model, req_api_key, req_base_url = _resolve_request_ai_options(
+        payload, default_use_ai=default_use_ai, default_provider=default_provider, default_model=default_model
     )
-    if req_provider == 'heuristic' or not req_provider:
-        req_provider = 'deepseek'
+    if not req_use_ai:
+        raise ValueError('AI đang tắt. Chọn provider AI trong Tùy chọn hoặc bật AI trong cấu hình server.')
 
-    ai_kwargs = _build_ai_kwargs(req_provider, req_api_key, req_base_url)
     resolved_provider, resolved_key, resolved_model = resolve_ai_provider(
         provider=req_provider,
-        gemini_api_key=ai_kwargs.get('gemini_api_key'),
-        deepseek_api_key=ai_kwargs.get('deepseek_api_key'),
-        openai_api_key=ai_kwargs.get('openai_api_key'),
         api_key=req_api_key,
         base_url=req_base_url,
         model=req_model,
@@ -310,7 +307,9 @@ def analyze_single_repo(payload, default_model=None, watchlist=None, default_pro
         watchlist=watchlist,
         refresh_cache=True,
         raise_on_ai_error=True,
-        **ai_kwargs,
+        provider=resolved_provider,
+        api_key=resolved_key,
+        base_url=req_base_url,
     )
     if not getattr(result, 'engine_used', '').startswith('ai'):
         raise RuntimeError(f'{resolved_provider.upper()} AI không phản hồi hoặc dữ liệu trả về không hợp lệ.')
@@ -580,7 +579,8 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, prov
                         payload,
                         default_model=model,
                         watchlist=watchlist,
-                        default_provider=provider or 'deepseek',
+                        default_provider=provider,
+                        default_use_ai=use_ai,
                     ))
                 except AIProviderError as exc:
                     status = exc.status_code if isinstance(exc.status_code, int) and 400 <= exc.status_code < 600 else 502

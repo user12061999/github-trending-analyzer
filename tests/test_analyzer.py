@@ -405,14 +405,37 @@ class TestAnalyzerEngine(unittest.TestCase):
         self.assertEqual(headers_lower.get("authorization"), "Bearer ds-test-key")
         sent_body = json.loads(req.data.decode("utf-8"))
         self.assertEqual(sent_body.get("response_format"), {"type": "json_object"})
+        example = sent_body["messages"][-1]["content"].rsplit("Trả về JSON đúng cấu trúc sau:", 1)[1]
+        self.assertIn('A["Input"]', json.loads(example)["architecture_mermaid"])
 
-        # 2. deepseek-reasoner (omits temperature & response_format for compatibility)
+        # 2. DeepSeek Reasoner supports JSON output but ignores temperature.
         analysis_r1 = analyze_repo_ai(repo, SAMPLE_README, provider="deepseek", deepseek_api_key="ds-test-key", model="deepseek-reasoner")
         self.assertIsNotNone(analysis_r1)
         self.assertTrue(analysis_r1.engine_used.startswith("ai (deepseek: deepseek-reasoner"))
         sent_r1 = json.loads(mock_urlopen.call_args.args[0].data.decode("utf-8"))
         self.assertNotIn("temperature", sent_r1)
-        self.assertNotIn("response_format", sent_r1)
+        self.assertEqual(sent_r1["response_format"], {"type": "json_object"})
+        self.assertGreater(sent_r1['max_tokens'], sent_body['max_tokens'])
+        mock_resp.read.return_value = json.dumps({
+            'choices': [{'finish_reason': 'length', 'message': {'content': json.dumps(ai_json)}}]
+        }).encode()
+        self.assertIsNotNone(analyze_repo_ai(repo, SAMPLE_README, provider='deepseek', deepseek_api_key='test', raise_on_error=True))
+
+        from src.analyzer import AIProviderError
+        for reason, content, error in [('length', '{', 'giới hạn token'), ('stop', None, 'trống'), ('stop', '{', 'dòng 1')]:
+            with self.subTest(error=error), self.assertRaisesRegex(AIProviderError, error):
+                mock_resp.read.return_value = json.dumps({
+                    'choices': [{'finish_reason': reason, 'message': {'content': content}}]
+                }).encode()
+                analyze_repo_ai(repo, SAMPLE_README, provider='deepseek', deepseek_api_key='test', raise_on_error=True)
+
+    def test_analysis_json_multiline_mermaid_and_wrappers(self):
+        from src.analyzer import _parse_analysis_json, AIProviderError
+        text = '```json\n{"core_purpose":"{demo}","architecture_mermaid":"flowchart TD\nA --> B"}\n```\nGhi chú'
+        self.assertEqual(_parse_analysis_json(text, 'deepseek')['architecture_mermaid'], 'flowchart TD\nA --> B')
+        for invalid in ('[{"core_purpose":"demo"}]', '{} {}', '{"core_purpose":"demo"'):
+            with self.assertRaises(AIProviderError):
+                _parse_analysis_json(invalid, 'deepseek')
 
     def test_resolve_ai_provider_openai_and_custom_base_url(self):
         from src.analyzer import resolve_ai_provider, resolve_ai_base_url
