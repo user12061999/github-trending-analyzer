@@ -14,7 +14,7 @@ from src.analyzer import AIProviderError, analyze_repository, resolve_ai_provide
 from src.html_dashboard import generate_html_dashboard
 from src.scraper import TrendingRepo, get_ssl_context, get_trending_repos
 from src.maturity import parse_star_count
-from src.watchlist import load_watchlist
+from src.watchlist import load_watchlist, save_watchlist
 from src.growth import get_star_growth
 from src.hacker_news import get_hn_trending_repos
 
@@ -422,26 +422,39 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, prov
             return self.headers.get('Host') == expected and self.headers.get('Origin', f'http://{expected}') == f'http://{expected}'
 
         def do_GET(self):
+            parsed = urllib.parse.urlsplit(self.path)
+            route = parsed.path
             if not self.allowed():
                 self.send(403, {'error': 'Truy cập local không hợp lệ.'})
-            elif self.path == '/':
+            elif route == '/':
                 self.send(200, page, 'text/html; charset=utf-8')
-            elif self.path == '/api/feedback':
+            elif route == '/api/feedback':
                 from src.history_db import get_all_feedback
                 self.send(200, get_all_feedback())
-            elif self.path == '/api/adaptive-watchlist':
+            elif route == '/api/adaptive-watchlist':
                 from src.history_db import extract_adaptive_preferences
                 self.send(200, extract_adaptive_preferences())
-            elif self.path == '/api/knowledge':
+            elif route == '/api/knowledge':
                 from src.history_db import get_learned_knowledge
                 self.send(200, get_learned_knowledge())
-            elif self.path == '/api/bookmarks':
+            elif route == '/api/bookmarks':
                 from src.history_db import get_all_bookmarks
                 self.send(200, get_all_bookmarks())
+            elif route == '/api/watchlist':
+                self.send(200, watchlist or load_watchlist())
+            elif route == '/api/history':
+                from src.history_db import get_recent_history_summary, get_repo_trajectory
+                params = urllib.parse.parse_qs(parsed.query)
+                repo_name = (params.get('repo') or [''])[0].strip()
+                if repo_name:
+                    self.send(200, {'full_name': repo_name, **get_repo_trajectory(repo_name)})
+                else:
+                    self.send(200, {'items': get_recent_history_summary(limit=30)})
             else:
                 self.send(404, {'error': 'Không tìm thấy.'})
 
         def do_POST(self):
+            nonlocal watchlist
             if not self.allowed():
                 self.send(403, {'error': 'Chỉ nhận tìm kiếm từ dashboard local.'}); return
             if self.path == '/api/bookmarks':
@@ -496,21 +509,28 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, prov
                     from src.history_db import extract_adaptive_preferences
                     from src.watchlist import merge_watchlists
                     prefs = extract_adaptive_preferences()
-                    nonlocal watchlist
-                    watchlist = merge_watchlists(watchlist, prefs)
-                    # Persist to watchlist.json
-                    cfg_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'watchlist.json')
-                    with open(cfg_path, 'w', encoding='utf-8') as f:
-                        json.dump(watchlist, f, indent=2, ensure_ascii=False)
+                    watchlist = save_watchlist(merge_watchlists(watchlist, prefs))
                     self.send(200, {'status': 'success', 'watchlist': watchlist, 'added': prefs})
                 except Exception as exc:
                     self.send(500, {'error': str(exc)})
                 return
 
+            if self.path == '/api/watchlist':
+                try:
+                    length = int(self.headers.get('Content-Length', '0'))
+                    if not 0 < length <= 32768:
+                        raise ValueError('Dữ liệu watchlist không hợp lệ.')
+                    payload = json.loads(self.rfile.read(length))
+                    watchlist = save_watchlist(payload)
+                    self.send(200, {'status': 'saved', 'watchlist': watchlist})
+                except Exception as exc:
+                    self.send(400, {'error': str(exc)})
+                return
+
             if self.path == '/api/chat':
                 try:
                     length = int(self.headers.get('Content-Length', '0'))
-                    if not 0 < length <= 8192:
+                    if not 0 < length <= 16384:
                         raise ValueError('Dữ liệu câu hỏi không hợp lệ.')
                     payload = json.loads(self.rfile.read(length))
                     full_name = payload.get('full_name')
@@ -527,6 +547,7 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, prov
                         question=question,
                         use_ai=req_use_ai,
                         model=req_model,
+                        history=payload.get('history'),
                         **ai_kwargs,
                     )
                     self.send(200, ans)

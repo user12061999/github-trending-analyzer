@@ -41,6 +41,38 @@ def load_watchlist(config_path: Optional[str] = None) -> Dict[str, List[str]]:
     return {"keywords": [], "languages": [], "categories": []}
 
 
+def _resolve_watchlist_save_path(config_path: Optional[str] = None) -> str:
+    path = config_path or DEFAULT_WATCHLIST_FILE
+    if os.path.isabs(path):
+        return path
+    cwd_path = os.path.abspath(path)
+    if os.path.exists(cwd_path):
+        return cwd_path
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base_dir, path)
+
+
+def save_watchlist(watchlist_data: Dict[str, Any], config_path: Optional[str] = None) -> Dict[str, List[str]]:
+    """Normalize and persist user preferences to watchlist JSON file."""
+    if not isinstance(watchlist_data, dict):
+        raise ValueError("Dữ liệu watchlist không hợp lệ.")
+    normalized: Dict[str, List[str]] = {}
+    for key in ("keywords", "languages", "categories"):
+        raw_items = watchlist_data.get(key, [])
+        if raw_items is None:
+            raw_items = []
+        if not isinstance(raw_items, list):
+            raise ValueError(f"Trường '{key}' phải là danh sách.")
+        cleaned = [str(item).strip() for item in raw_items if str(item).strip()]
+        normalized[key] = list(dict.fromkeys(cleaned))
+
+    target_path = _resolve_watchlist_save_path(config_path)
+    os.makedirs(os.path.dirname(os.path.abspath(target_path)), exist_ok=True)
+    with open(target_path, "w", encoding="utf-8") as f:
+        json.dump(normalized, f, indent=2, ensure_ascii=False)
+    return normalized
+
+
 def parse_match_argument(match_str: Optional[str]) -> Dict[str, List[str]]:
     """Parse a comma-separated match string (e.g., 'agent,rust,security') into a watchlist dict."""
     if not match_str:

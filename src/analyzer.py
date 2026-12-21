@@ -7,6 +7,7 @@ import sys
 import urllib.parse
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Any, Tuple
 
@@ -1564,7 +1565,12 @@ def analyze_repository(
     if fetch_readme and not getattr(analysis, 'latest_release', None):
         try:
             from src.fetcher import fetch_repo_release
-            analysis.latest_release = fetch_repo_release(repo.owner, repo.repo, use_cache=not deep)
+            analysis.latest_release = fetch_repo_release(
+                repo.owner,
+                repo.repo,
+                use_cache=not deep,
+                refresh=refresh_cache or deep,
+            )
         except Exception:
             analysis.latest_release = None
 
@@ -1572,7 +1578,12 @@ def analyze_repository(
     if fetch_readme and not getattr(analysis, 'community_pulse', None):
         try:
             from src.fetcher import fetch_repo_community_pulse
-            analysis.community_pulse = fetch_repo_community_pulse(repo.owner, repo.repo, use_cache=not deep)
+            analysis.community_pulse = fetch_repo_community_pulse(
+                repo.owner,
+                repo.repo,
+                use_cache=not deep,
+                refresh=refresh_cache or deep,
+            )
         except Exception:
             analysis.community_pulse = None
 
@@ -1637,12 +1648,15 @@ def analyze_batch(
     openai_api_key: Optional[str] = None,
     api_key: Optional[str] = None,
     base_url: Optional[str] = None,
+    max_workers: Optional[int] = None,
 ) -> List[RepoAnalysis]:
-    """Analyze a list of trending repositories."""
-    results = []
-    for r in repos:
-        analysis = analyze_repository(
-            r,
+    """Analyze a list of trending repositories in parallel while preserving input order."""
+    if not repos:
+        return []
+
+    def _run_one(repo_item: TrendingRepo) -> RepoAnalysis:
+        return analyze_repository(
+            repo_item,
             use_ai=use_ai,
             fetch_readme=fetch_readme,
             gemini_api_key=gemini_api_key,
@@ -1656,5 +1670,15 @@ def analyze_batch(
             api_key=api_key,
             base_url=base_url,
         )
-        results.append(analysis)
-    return results
+
+    workers = max_workers if max_workers is not None else min(4 if use_ai else 6, len(repos))
+    if len(repos) <= 1 or workers <= 1:
+        return [_run_one(r) for r in repos]
+
+    ordered: List[Optional[RepoAnalysis]] = [None] * len(repos)
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        future_to_idx = {executor.submit(_run_one, r): idx for idx, r in enumerate(repos)}
+        for future in as_completed(future_to_idx):
+            idx = future_to_idx[future]
+            ordered[idx] = future.result()
+    return [item for item in ordered if item is not None]

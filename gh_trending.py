@@ -349,6 +349,17 @@ def main():
         src_name = "Hacker News discussions" if source == "hn" else "https://github.com/trending"
         print(f"{CYAN}⏳ Đang cào dữ liệu từ {src_name}...{RESET}")
 
+    has_post_filter = bool(
+        args.min_maturity
+        or args.alternatives_only
+        or args.repo_type
+        or args.watchlist
+        or args.match
+    )
+    fetch_limit = None if (has_post_filter and source == "github" and not getattr(args, "topic", None)) else (
+        max(args.limit * 3, 25) if (has_post_filter and args.limit) else args.limit
+    )
+
     try:
         if getattr(args, "topic", None):
             from src.search_server import search_github
@@ -356,7 +367,7 @@ def main():
                 print(f"{CYAN}🔍 Đang tìm kiếm repository theo topic #{args.topic} từ GitHub...{RESET}")
             repos, _, _ = search_github(
                 query=args.topic,
-                limit=args.limit or 10,
+                limit=fetch_limit or 10,
                 scope="topic",
                 language=args.language or "",
             )
@@ -364,22 +375,28 @@ def main():
             from src.hacker_news import get_hn_trending_repos
             repos = get_hn_trending_repos(
                 timeframe=args.since,
-                limit=args.limit,
+                limit=fetch_limit,
             )
         else:
             repos = get_trending_repos(
                 language=args.language,
                 since=args.since,
-                limit=args.limit,
+                limit=fetch_limit,
             )
     except Exception as e:
         src_label = "Hacker News" if source == "hn" else "GitHub Trending"
-        print(f"\n{BOLD}\033[31m❌ Lỗi khi tải dữ liệu từ {src_label}:{RESET} {e}")
-        print(f"{DIM}Gợi ý: Kiểm tra kết nối Internet hoặc thử lại sau giây lát.{RESET}\n")
+        if args.json:
+            print(json.dumps({"error": f"Lỗi khi tải dữ liệu từ {src_label}: {e}"}, ensure_ascii=False))
+        else:
+            print(f"\n{BOLD}\033[31m❌ Lỗi khi tải dữ liệu từ {src_label}:{RESET} {e}")
+            print(f"{DIM}Gợi ý: Kiểm tra kết nối Internet hoặc thử lại sau giây lát.{RESET}\n")
         sys.exit(1)
 
     if not repos:
-        print(f"\n{YELLOW}⚠️  Không tìm thấy repository trending nào với tiêu chí đã chọn.{RESET}")
+        if args.json:
+            print("[]")
+        else:
+            print(f"\n{YELLOW}⚠️  Không tìm thấy repository trending nào với tiêu chí đã chọn.{RESET}")
         sys.exit(0)
 
     if not args.json:
@@ -456,25 +473,29 @@ def main():
     if active_watchlist:
         analyses.sort(key=lambda a: (a.match_score, a.velocity_score), reverse=True)
 
+    # Apply requested --limit after filtering & sorting
+    if args.limit and args.limit > 0:
+        analyses = analyses[:args.limit]
+
     # Output JSON if requested
     if args.json:
         print(json.dumps([a.to_dict() for a in analyses], indent=2, ensure_ascii=False))
-        return
+    else:
+        # Print Terminal Banner & Cards
+        print_banner(timeframe=args.since, language=args.language, total=len(analyses))
 
-    # Print Terminal Banner & Cards
-    print_banner(timeframe=args.since, language=args.language, total=len(analyses))
-
-    for i, a in enumerate(analyses, 1):
-        card = format_repo_card(a, i, len(analyses))
-        print(card)
-        print()
+        for i, a in enumerate(analyses, 1):
+            card = format_repo_card(a, i, len(analyses))
+            print(card)
+            print()
 
     # Export Markdown if requested
     if args.output:
         md_content = generate_markdown_report(analyses, timeframe=args.since, language=args.language)
         with open(args.output, "w", encoding="utf-8") as f:
             f.write(md_content)
-        print(f"{GREEN}✓ Đã xuất báo cáo Markdown ra file:{RESET} {BOLD}{args.output}{RESET}")
+        log_stream = sys.stderr if args.json else sys.stdout
+        print(f"{GREEN}✓ Đã xuất báo cáo Markdown ra file:{RESET} {BOLD}{args.output}{RESET}", file=log_stream)
 
     # HTML Dashboard if requested
     if args.open_web:
@@ -485,10 +506,11 @@ def main():
             language=args.language,
             open_browser=True,
         )
-        print(f"{GREEN}✓ Đã tạo và mở Dashboard HTML:{RESET} {BOLD}{html_file}{RESET}")
+        log_stream = sys.stderr if args.json else sys.stdout
+        print(f"{GREEN}✓ Đã tạo và mở Dashboard HTML:{RESET} {BOLD}{html_file}{RESET}", file=log_stream)
 
     # Interactive mode if requested
-    if args.interactive:
+    if args.interactive and not args.json:
         interactive_menu(analyses)
 
 

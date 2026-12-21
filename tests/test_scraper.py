@@ -1,7 +1,11 @@
 """Unit tests for GitHub Trending Scraper."""
 
+import io
 import unittest
-from src.scraper import parse_trending_html
+import urllib.error
+import urllib.request
+from unittest.mock import MagicMock, patch
+from src.scraper import parse_trending_html, urlopen_with_retry
 
 SAMPLE_TRENDING_HTML = """
 <!DOCTYPE html>
@@ -96,6 +100,23 @@ class TestGitHubTrendingScraper(unittest.TestCase):
         self.assertEqual(r2.language, "Rust")
         self.assertEqual(r2.stars_total, "98000")
         self.assertEqual(r2.stars_since, "180")
+
+    def test_urlopen_with_retry_retries_transient_503_and_skips_404(self):
+        req = urllib.request.Request("https://example.com")
+        ok_resp = MagicMock()
+        err_503 = urllib.error.HTTPError("https://example.com", 503, "Service Unavailable", {}, io.BytesIO(b""))
+        with patch("src.scraper.time.sleep") as mock_sleep:
+            opener = MagicMock(side_effect=[err_503, ok_resp])
+            res = urlopen_with_retry(req, retries=2, backoff_seconds=0.1, opener=opener)
+        self.assertIs(res, ok_resp)
+        self.assertEqual(opener.call_count, 2)
+        mock_sleep.assert_called_once()
+
+        err_404 = urllib.error.HTTPError("https://example.com", 404, "Not Found", {}, io.BytesIO(b""))
+        opener_404 = MagicMock(side_effect=err_404)
+        with self.assertRaises(urllib.error.HTTPError):
+            urlopen_with_retry(req, retries=2, backoff_seconds=0.0, opener=opener_404)
+        self.assertEqual(opener_404.call_count, 1)
 
 
 if __name__ == "__main__":

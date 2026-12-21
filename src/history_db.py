@@ -11,20 +11,36 @@ import json
 import os
 import re
 import sqlite3
+import threading
 from collections import Counter
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 DEFAULT_DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "history.db")
+_SCHEMA_LOCK = threading.Lock()
+_INITIALIZED_DB_PATHS = set()
 
 
 def get_connection(db_path: Optional[str] = None) -> sqlite3.Connection:
     """Get a connection to the SQLite database, creating tables if not exists."""
     path = db_path or DEFAULT_DB_PATH
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    conn = sqlite3.connect(path, timeout=10.0)
+    if path != ":memory:":
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    conn = sqlite3.connect(path, timeout=30.0)
     conn.row_factory = sqlite3.Row
-    _init_schema(conn)
+    try:
+        conn.execute("PRAGMA busy_timeout=15000;")
+        if path != ":memory:":
+            conn.execute("PRAGMA journal_mode=WAL;")
+    except sqlite3.Error:
+        pass
+    norm_path = path if path == ":memory:" else os.path.abspath(path)
+    if norm_path == ":memory:":
+        _init_schema(conn)
+    elif norm_path not in _INITIALIZED_DB_PATHS:
+        with _SCHEMA_LOCK:
+            _init_schema(conn)
+            _INITIALIZED_DB_PATHS.add(norm_path)
     return conn
 
 
@@ -93,9 +109,11 @@ def save_snapshot(repo_dict: Dict[str, Any], db_path: Optional[str] = None) -> i
     if not name or name == "/":
         return 0
 
+    from src.maturity import parse_star_count
+
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    stars_total = int(repo_dict.get("stars_total") or 0)
-    stars_since = int(repo_dict.get("stars_since") or 0)
+    stars_total = parse_star_count(repo_dict.get("stars_total"))
+    stars_since = parse_star_count(repo_dict.get("stars_since"))
     timeframe = repo_dict.get("timeframe") or "daily"
     category = repo_dict.get("category") or ""
     maturity_level = repo_dict.get("maturity_level") or ""
@@ -150,11 +168,22 @@ def get_repo_trajectory(full_name: str, db_path: Optional[str] = None) -> Dict[s
                 "user_rating": fb["rating"] if fb else 0,
                 "user_status": fb["status"] if fb else "unread",
                 "user_notes": fb["notes"] if fb else "",
+                "snapshots": [],
             }
 
         first_seen = rows[0]["captured_at"]
         last_seen = rows[-1]["captured_at"]
         times_seen = len(rows)
+        snapshots = [
+            {
+                "captured_at": r["captured_at"],
+                "stars_total": r["stars_total"],
+                "stars_since": r["stars_since"],
+                "timeframe": r["timeframe"],
+                "velocity_badge": r["velocity_badge"] or "",
+            }
+            for r in rows
+        ]
 
         return {
             "is_new_entry": times_seen <= 1,
@@ -164,7 +193,55 @@ def get_repo_trajectory(full_name: str, db_path: Optional[str] = None) -> Dict[s
             "user_rating": fb["rating"] if fb else 0,
             "user_status": fb["status"] if fb else "unread",
             "user_notes": fb["notes"] if fb else "",
+            "snapshots": snapshots,
         }
+    finally:
+        conn.close()
+
+
+def get_recent_history_summary(limit: int = 30, db_path: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Return tracked repositories aggregated from repo_snapshots ordered by most recent appearance."""
+    conn = get_connection(db_path)
+    try:
+        agg_rows = conn.execute("""
+        SELECT
+            full_name,
+            COUNT(*) AS times_seen,
+            MIN(captured_at) AS first_seen_at,
+            MAX(captured_at) AS last_seen_at,
+            MIN(stars_total) AS min_stars,
+            MAX(stars_total) AS max_stars
+        FROM repo_snapshots
+        GROUP BY full_name
+        ORDER BY last_seen_at DESC
+        LIMIT ?
+        """, (max(1, int(limit)),)).fetchall()
+
+        summary: List[Dict[str, Any]] = []
+        for agg in agg_rows:
+            latest = conn.execute("""
+            SELECT stars_total, stars_since, category, maturity_level, velocity_badge, engine_used
+            FROM repo_snapshots
+            WHERE full_name = ?
+            ORDER BY captured_at DESC, id DESC
+            LIMIT 1
+            """, (agg["full_name"],)).fetchone()
+            summary.append({
+                "full_name": agg["full_name"],
+                "times_seen": agg["times_seen"],
+                "first_seen_at": agg["first_seen_at"],
+                "last_seen_at": agg["last_seen_at"],
+                "min_stars": agg["min_stars"] or 0,
+                "max_stars": agg["max_stars"] or 0,
+                "star_delta": max(0, (agg["max_stars"] or 0) - (agg["min_stars"] or 0)),
+                "stars_total": latest["stars_total"] if latest else 0,
+                "stars_since": latest["stars_since"] if latest else 0,
+                "category": (latest["category"] or "") if latest else "",
+                "maturity_level": (latest["maturity_level"] or "") if latest else "",
+                "velocity_badge": (latest["velocity_badge"] or "") if latest else "",
+                "engine_used": (latest["engine_used"] or "") if latest else "",
+            })
+        return summary
     finally:
         conn.close()
 

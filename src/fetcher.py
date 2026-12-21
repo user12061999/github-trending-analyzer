@@ -8,11 +8,12 @@ import json
 import datetime
 from typing import Optional, List, Dict, Any, Tuple
 
-from src.scraper import get_ssl_context
+from src.scraper import get_ssl_context, urlopen_with_retry
 
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".cache")
 DEFAULT_README_CACHE_TTL_SECONDS = 24 * 60 * 60
+DEFAULT_METADATA_CACHE_TTL_SECONDS = 6 * 60 * 60
 
 
 def ensure_cache_dir():
@@ -103,6 +104,44 @@ def _resolve_readme_cache_ttl(cache_ttl_seconds: Optional[int]) -> int:
     return cache_ttl_seconds
 
 
+def _resolve_metadata_cache_ttl(cache_ttl_seconds: Optional[int]) -> int:
+    if cache_ttl_seconds is None:
+        configured = os.environ.get("GH_TRENDING_METADATA_CACHE_TTL")
+        if configured is None:
+            return DEFAULT_METADATA_CACHE_TTL_SECONDS
+        try:
+            cache_ttl_seconds = int(configured)
+        except ValueError:
+            raise ValueError("GH_TRENDING_METADATA_CACHE_TTL phải là số giây không âm.") from None
+    if type(cache_ttl_seconds) is not int or cache_ttl_seconds < 0:
+        raise ValueError("cache_ttl_seconds phải là số giây không âm.")
+    return cache_ttl_seconds
+
+
+def _get_json_cache_age_seconds(filepath: str, data: dict) -> Optional[int]:
+    fetched_str = data.get("fetched_at") or ""
+    if fetched_str:
+        try:
+            fetched_at = datetime.datetime.fromisoformat(fetched_str.replace("Z", "+00:00"))
+            if fetched_at.tzinfo is None:
+                fetched_at = fetched_at.replace(tzinfo=datetime.timezone.utc)
+            return max(0, int((datetime.datetime.now(datetime.timezone.utc) - fetched_at).total_seconds()))
+        except (ValueError, TypeError):
+            pass
+    try:
+        modified = os.path.getmtime(filepath)
+        return max(0, int(datetime.datetime.now(datetime.timezone.utc).timestamp() - modified))
+    except OSError:
+        return None
+
+
+def _is_json_cache_fresh(filepath: str, data: Optional[dict], ttl_seconds: int, refresh: bool) -> bool:
+    if refresh or not isinstance(data, dict) or ttl_seconds <= 0:
+        return False
+    age_seconds = _get_json_cache_age_seconds(filepath, data)
+    return age_seconds is not None and age_seconds < ttl_seconds
+
+
 def _readme_result(content, metadata, return_metadata):
     if return_metadata:
         return {"content": content, **metadata}
@@ -164,7 +203,7 @@ def fetch_repo_readme(
         try:
             req = urllib.request.Request(url, headers=headers)
             ctx = get_ssl_context()
-            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as response:
+            with urlopen_with_retry(req, timeout=timeout, context=ctx, retries=1, backoff_seconds=0.3, opener=urllib.request.urlopen) as response:
                 if response.status == 200:
 
                     content = response.read().decode("utf-8", errors="replace")
@@ -238,9 +277,11 @@ def get_cached_release(owner: str, repo: str) -> Optional[dict]:
 def save_cached_release(owner: str, repo: str, data: dict):
     ensure_cache_dir()
     filepath = os.path.join(CACHE_DIR, _release_cache_key(owner, repo))
+    payload = dict(data)
+    payload.setdefault("fetched_at", datetime.datetime.now(datetime.timezone.utc).isoformat())
     try:
         with open(filepath, "w", encoding="utf-8", errors="replace") as f:
-            json.dump(data, f, ensure_ascii=False)
+            json.dump(payload, f, ensure_ascii=False)
     except Exception:
         pass
 
@@ -264,12 +305,24 @@ def extract_release_highlights(body: str, max_items: int = 5) -> List[str]:
     return highlights
 
 
-def fetch_repo_release(owner: str, repo: str, timeout: int = 5, use_cache: bool = True) -> Optional[Dict[str, Any]]:
-    """Fetch latest release or fallback to latest tag for a repository."""
+def fetch_repo_release(
+    owner: str,
+    repo: str,
+    timeout: int = 5,
+    use_cache: bool = True,
+    cache_ttl_seconds: Optional[int] = None,
+    refresh: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """Fetch latest release or fallback to latest tag for a repository with TTL cache & stale fallback."""
+    ttl = _resolve_metadata_cache_ttl(cache_ttl_seconds)
+    stale_cached = None
     if use_cache:
         cached = get_cached_release(owner, repo)
         if cached is not None:
-            return cached
+            stale_cached = cached
+            filepath = os.path.join(CACHE_DIR, _release_cache_key(owner, repo))
+            if _is_json_cache_fresh(filepath, cached, ttl, refresh):
+                return cached
 
     headers = {
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
@@ -284,7 +337,7 @@ def fetch_repo_release(owner: str, repo: str, timeout: int = 5, use_cache: bool 
     release_url = f"https://api.github.com/repos/{owner}/{repo}/releases/latest"
     try:
         req = urllib.request.Request(release_url, headers=headers)
-        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as response:
+        with urlopen_with_retry(req, timeout=timeout, context=ctx, retries=1, backoff_seconds=0.3, opener=urllib.request.urlopen) as response:
             if response.status == 200:
                 raw_data = json.loads(response.read().decode("utf-8", errors="replace"))
                 body = raw_data.get("body") or ""
@@ -304,15 +357,15 @@ def fetch_repo_release(owner: str, repo: str, timeout: int = 5, use_cache: bool 
                 return res
     except urllib.error.HTTPError as e:
         if e.code != 404:
-            return None
+            return stale_cached
     except Exception:
-        return None
+        return stale_cached
 
     # 2. Fallback to /tags
     tags_url = f"https://api.github.com/repos/{owner}/{repo}/tags?per_page=1"
     try:
         req = urllib.request.Request(tags_url, headers=headers)
-        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as response:
+        with urlopen_with_retry(req, timeout=timeout, context=ctx, retries=1, backoff_seconds=0.3, opener=urllib.request.urlopen) as response:
             if response.status == 200:
                 tags_data = json.loads(response.read().decode("utf-8", errors="replace"))
                 if tags_data and isinstance(tags_data, list):
@@ -333,9 +386,9 @@ def fetch_repo_release(owner: str, repo: str, timeout: int = 5, use_cache: bool 
                             save_cached_release(owner, repo, res)
                         return res
     except Exception:
-        pass
+        return stale_cached
 
-    return None
+    return stale_cached
 
 
 def _pulse_cache_key(owner: str, repo: str) -> str:
@@ -357,9 +410,11 @@ def get_cached_pulse(owner: str, repo: str) -> Optional[dict]:
 def save_cached_pulse(owner: str, repo: str, data: dict):
     ensure_cache_dir()
     filepath = os.path.join(CACHE_DIR, _pulse_cache_key(owner, repo))
+    payload = dict(data)
+    payload.setdefault("fetched_at", datetime.datetime.now(datetime.timezone.utc).isoformat())
     try:
         with open(filepath, "w", encoding="utf-8", errors="replace") as f:
-            json.dump(data, f, ensure_ascii=False)
+            json.dump(payload, f, ensure_ascii=False)
     except Exception:
         pass
 
@@ -392,12 +447,35 @@ def calculate_pulse_status(pushed_at: str) -> Tuple[str, str, str, int]:
         return ("dormant", f"🔴 Ngủ đông ({diff_days} ngày)", f"🔴 Hibernating ({diff_days}d)", diff_days)
 
 
-def fetch_repo_community_pulse(owner: str, repo: str, timeout: int = 5, use_cache: bool = True) -> Optional[Dict[str, Any]]:
-    """Fetch community health, commit recency, license, open issues, and top contributors."""
+def fetch_repo_community_pulse(
+    owner: str,
+    repo: str,
+    timeout: int = 5,
+    use_cache: bool = True,
+    cache_ttl_seconds: Optional[int] = None,
+    refresh: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """Fetch community health, commit recency, license, open issues, and top contributors with TTL cache."""
+    ttl = _resolve_metadata_cache_ttl(cache_ttl_seconds)
+    stale_cached = None
     if use_cache:
         cached = get_cached_pulse(owner, repo)
         if cached is not None:
-            return cached
+            stale_cached = cached
+            filepath = os.path.join(CACHE_DIR, _pulse_cache_key(owner, repo))
+            if _is_json_cache_fresh(filepath, cached, ttl, refresh):
+                pushed_at = cached.get("last_pushed_at") or ""
+                if pushed_at:
+                    status_key, badge_vi, badge_en, days_since = calculate_pulse_status(pushed_at)
+                    updated = dict(cached)
+                    updated.update({
+                        "pulse_status": status_key,
+                        "pulse_badge_vi": badge_vi,
+                        "pulse_badge_en": badge_en,
+                        "days_since_push": days_since,
+                    })
+                    return updated
+                return cached
 
     headers = {
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
@@ -411,7 +489,7 @@ def fetch_repo_community_pulse(owner: str, repo: str, timeout: int = 5, use_cach
 
     try:
         req = urllib.request.Request(repo_url, headers=headers)
-        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as response:
+        with urlopen_with_retry(req, timeout=timeout, context=ctx, retries=1, backoff_seconds=0.3, opener=urllib.request.urlopen) as response:
             if response.status == 200:
                 raw = json.loads(response.read().decode("utf-8", errors="replace"))
 
@@ -426,7 +504,7 @@ def fetch_repo_community_pulse(owner: str, repo: str, timeout: int = 5, use_cach
                 try:
                     contrib_url = f"https://api.github.com/repos/{owner}/{repo}/contributors?per_page=5"
                     c_req = urllib.request.Request(contrib_url, headers=headers)
-                    with urllib.request.urlopen(c_req, timeout=timeout, context=ctx) as c_resp:
+                    with urlopen_with_retry(c_req, timeout=timeout, context=ctx, retries=1, backoff_seconds=0.3, opener=urllib.request.urlopen) as c_resp:
                         if c_resp.status == 200:
                             c_data = json.loads(c_resp.read().decode("utf-8", errors="replace"))
                             if isinstance(c_data, list):
@@ -459,6 +537,6 @@ def fetch_repo_community_pulse(owner: str, repo: str, timeout: int = 5, use_cach
                     save_cached_pulse(owner, repo, pulse_data)
                 return pulse_data
     except Exception:
-        pass
+        return stale_cached
 
-    return None
+    return stale_cached

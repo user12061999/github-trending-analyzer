@@ -3,11 +3,12 @@
 import html.parser
 import re
 import ssl
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 
 def get_ssl_context() -> ssl.SSLContext:
@@ -237,6 +238,41 @@ class GitHubTrendingHTMLParser(html.parser.HTMLParser):
             self._current_text.append(data)
 
 
+RETRYABLE_HTTP_CODES = {429, 500, 502, 503, 504}
+
+
+def urlopen_with_retry(
+    req: urllib.request.Request,
+    timeout: int = 15,
+    context: Optional[ssl.SSLContext] = None,
+    retries: int = 2,
+    backoff_seconds: float = 0.5,
+    opener: Optional[Callable] = None,
+):
+    """Open a URL with exponential backoff retry on transient network / rate-limit errors."""
+    open_fn = opener or urllib.request.urlopen
+    attempts = max(1, retries + 1)
+    last_exc = None
+    for attempt in range(attempts):
+        try:
+            if context is not None:
+                return open_fn(req, timeout=timeout, context=context)
+            return open_fn(req, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            last_exc = exc
+            if exc.code not in RETRYABLE_HTTP_CODES or attempt >= attempts - 1:
+                raise
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last_exc = exc
+            if attempt >= attempts - 1:
+                raise
+        delay = backoff_seconds * (2 ** attempt)
+        if delay > 0:
+            time.sleep(delay)
+    if last_exc is not None:
+        raise last_exc
+
+
 def fetch_trending_html(language: Optional[str] = None, since: str = "daily", timeout: int = 15) -> str:
     """Fetch raw HTML from GitHub Trending page."""
     base_url = "https://github.com/trending"
@@ -258,7 +294,7 @@ def fetch_trending_html(language: Optional[str] = None, since: str = "daily", ti
 
     req = urllib.request.Request(url, headers=headers)
     ctx = get_ssl_context()
-    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as response:
+    with urlopen_with_retry(req, timeout=timeout, context=ctx, retries=2, backoff_seconds=0.5) as response:
         return response.read().decode("utf-8", errors="replace")
 
 

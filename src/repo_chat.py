@@ -208,6 +208,23 @@ def heuristic_search_answer(
     return ("Chưa có đủ tài liệu hoặc dữ liệu phân tích cho repository này. Hãy đảm bảo repository có README hoặc thử tải lại.", [])
 
 
+def _format_chat_history(history: Optional[List[Dict[str, Any]]], max_turns: int = 6) -> str:
+    """Sanitize and format recent conversation turns for multi-turn Q&A context."""
+    if not isinstance(history, list) or not history:
+        return ""
+    lines = []
+    for item in history[-max_turns:]:
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role", "")).strip().lower()
+        content = str(item.get("content", "")).strip()
+        if not content or role not in ("user", "assistant"):
+            continue
+        prefix = "Người dùng" if role == "user" else "Trợ lý"
+        lines.append(f"{prefix}: {content[:800]}")
+    return "\n".join(lines)
+
+
 def ask_repo_ai(
     full_name: str,
     question: str,
@@ -219,6 +236,7 @@ def ask_repo_ai(
     openai_api_key: Optional[str] = None,
     api_key: Optional[str] = None,
     base_url: Optional[str] = None,
+    history: Optional[List[Dict[str, Any]]] = None,
 ) -> Optional[Tuple[str, List[Dict[str, str]]]]:
     """Ask DeepSeek, OpenAI, Custom OpenAI-compatible, or Gemini a technical question."""
     from src.analyzer import call_ai_completion, resolve_ai_provider
@@ -248,11 +266,14 @@ def ask_repo_ai(
         f"4. Súc tích, thực dụng, đi thẳng vào câu trả lời có cấu trúc rõ ràng."
     )
 
+    history_block = _format_chat_history(history)
+    history_section = f"\nLịch sử trao đổi gần đây:\n{history_block}\n" if history_block else ""
+
     user_prompt = f"""Ngữ cảnh tài liệu về dự án '{full_name}':
 \"\"\"
 {context_text[:context_limit]}
 \"\"\"
-
+{history_section}
 Câu hỏi của lập trình viên:
 {question}
 """
@@ -291,6 +312,7 @@ def ask_repo(
     openai_api_key: Optional[str] = None,
     api_key: Optional[str] = None,
     base_url: Optional[str] = None,
+    history: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Main Q&A interface for a repository."""
     # 1. Fetch analysis from memory/DB or argument
@@ -323,6 +345,26 @@ def ask_repo(
     if readme_text:
         context_parts.append(f"Nội dung README:\n{readme_text[:12000]}")
 
+    q_lower = (question or "").lower()
+    wants_code_context = any(
+        kw in q_lower
+        for kw in (
+            "kiến trúc", "architecture", "file", "thư mục", "folder", "code", "mã nguồn",
+            "entry", "cấu hình", "config", "docker", "dependencies", "package", "triển khai", "luồng",
+        )
+    )
+    if use_ai and wants_code_context and owner and repo_name:
+        try:
+            from types import SimpleNamespace
+            from src.research import collect_code_context_sources
+            code_sources, _ = collect_code_context_sources(SimpleNamespace(owner=owner, repo=repo_name), start_id=2)
+            for src in code_sources[:3]:
+                snippet = (src.get("content") or "")[:3000]
+                if snippet:
+                    context_parts.append(f"[{src.get('id', 'CODE')}] {src.get('title', 'Code context')}:\n{snippet}")
+        except Exception:
+            pass
+
     full_context = "\n\n".join(context_parts)
 
     # 4. Resolve via AI or Heuristic
@@ -352,6 +394,7 @@ def ask_repo(
             openai_api_key=openai_api_key,
             api_key=api_key,
             base_url=base_url,
+            history=history,
         )
         if ai_res:
             answer_text, sources = ai_res

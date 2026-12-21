@@ -2750,6 +2750,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     <input type="checkbox" id="altOnly" onchange="filterCards()"> <span id="lblAltText">💡 Thay thế thương mại</span>
                 </label>
                 <button type="button" id="syncWatchlistBtn" class="btn-copy" style="background:#238636;color:#fff;border-color:#2ea043;padding:6px 12px;font-size:0.82rem;" title="Học sở thích từ các repo bạn đánh giá cao" {'hidden' if not search_endpoint else ''}>🧠 Đồng bộ sở thích</button>
+                <button type="button" id="watchlistModalBtn" class="btn-copy" onclick="openWatchlistModal()" style="background:rgba(210,153,34,0.14);color:#e3b341;border-color:#d29922;padding:6px 12px;font-size:0.82rem;" {'hidden' if not search_endpoint else ''}>⭐ Watchlist</button>
+                <button type="button" id="historyModalBtn" class="btn-copy" onclick="openHistoryModal()" style="background:rgba(88,166,255,0.14);color:#58a6ff;border-color:#388bfd;padding:6px 12px;font-size:0.82rem;" {'hidden' if not search_endpoint else ''}>📈 Lịch sử</button>
                 <button type="button" id="btnToggleAllCharts" class="btn-toggle-all-sh" onclick="toggleAllStarCharts()" title="Bật/Tắt hiển thị biểu đồ Stars trên toàn bộ các thẻ">
                     <span>📈</span> <span id="lblToggleAllCharts">Thu gọn biểu đồ Stars</span>
                 </button>
@@ -2845,6 +2847,53 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             </div>
         </div>
 
+        <!-- History & Trajectory Modal -->
+        <div id="historyModal" class="modal-backdrop" style="display:none;" onclick="if(event.target===this)closeHistoryModal()">
+            <div class="export-modal-box" style="max-width:780px; max-height:85vh; overflow-y:auto;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid var(--border); padding-bottom:8px;">
+                    <h3 style="margin:0; font-size:1.05rem; color:#58a6ff;" id="historyModalTitle">📈 Lịch sử Trending & Biến động Sao</h3>
+                    <button type="button" onclick="closeHistoryModal()" style="background:transparent; border:none; color:var(--text-muted); cursor:pointer; font-size:1.2rem;">✕</button>
+                </div>
+                <div style="margin-bottom:10px; font-size:0.82rem; color:var(--text-muted);" id="historyModalSubtitle">
+                    Các repository được ghi nhận trong cơ sở dữ liệu snapshot qua nhiều lần chạy. Chọn một repo để xem chi tiết từng mốc:
+                </div>
+                <div id="historyModalBody" style="font-size:0.84rem; color:var(--text-main);">Đang tải…</div>
+                <div id="historyTrajectoryBox" style="display:none; margin-top:14px; padding:12px; background:#0d1117; border:1px solid var(--border); border-radius:8px;"></div>
+            </div>
+        </div>
+
+        <!-- Watchlist Editor Modal -->
+        <div id="watchlistModal" class="modal-backdrop" style="display:none;" onclick="if(event.target===this)closeWatchlistModal()">
+            <div class="export-modal-box" style="max-width:620px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid var(--border); padding-bottom:8px;">
+                    <h3 style="margin:0; font-size:1.05rem; color:#e3b341;" id="watchlistModalTitle">⭐ Quản lý Watchlist (watchlist.json)</h3>
+                    <button type="button" onclick="closeWatchlistModal()" style="background:transparent; border:none; color:var(--text-muted); cursor:pointer; font-size:1.2rem;">✕</button>
+                </div>
+                <div style="margin-bottom:12px; font-size:0.82rem; color:var(--text-muted);" id="watchlistModalSubtitle">
+                    Nhập các mục cách nhau bằng dấu phẩy. Hệ thống sẽ chấm điểm ưu tiên ngay trong các lần tìm kiếm tiếp theo:
+                </div>
+                <div style="display:flex; flex-direction:column; gap:10px; margin-bottom:14px;">
+                    <label style="font-size:0.82rem; color:var(--text-main);">
+                        <span id="lblWatchlistKeywords" style="display:block; margin-bottom:4px; font-weight:600;">Từ khóa ưu tiên (keywords):</span>
+                        <input id="wlKeywordsInput" type="text" placeholder="agent, rag, mcp, compiler..." style="width:100%; padding:8px; background:#0d1117; border:1px solid var(--border); color:var(--text-main); border-radius:6px;">
+                    </label>
+                    <label style="font-size:0.82rem; color:var(--text-main);">
+                        <span id="lblWatchlistLanguages" style="display:block; margin-bottom:4px; font-weight:600;">Ngôn ngữ ưu tiên (languages):</span>
+                        <input id="wlLanguagesInput" type="text" placeholder="Python, Rust, TypeScript..." style="width:100%; padding:8px; background:#0d1117; border:1px solid var(--border); color:var(--text-main); border-radius:6px;">
+                    </label>
+                    <label style="font-size:0.82rem; color:var(--text-main);">
+                        <span id="lblWatchlistCategories" style="display:block; margin-bottom:4px; font-weight:600;">Lĩnh vực ưu tiên (categories):</span>
+                        <input id="wlCategoriesInput" type="text" placeholder="AI & LLM, Developer Tool..." style="width:100%; padding:8px; background:#0d1117; border:1px solid var(--border); color:var(--text-main); border-radius:6px;">
+                    </label>
+                </div>
+                <div id="wlSaveStatus" style="font-size:0.8rem; min-height:18px; margin-bottom:8px; color:var(--accent-green);"></div>
+                <div style="display:flex; justify-content:flex-end; gap:8px;">
+                    <button type="button" onclick="closeWatchlistModal()" class="btn-copy" style="background:#21262d; color:var(--text-main); border-color:var(--border);" id="wlCloseBtn">Đóng</button>
+                    <button type="button" onclick="saveWatchlistFromModal()" class="btn-copy" style="background:#238636; color:#fff; border-color:#2ea043;" id="wlSaveBtn">💾 Lưu Watchlist</button>
+                </div>
+            </div>
+        </div>
+
 
     <script>
         let reposData = {data_json};
@@ -2858,6 +2907,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
         let activeTopicFilter = '';
         // Bookmarks & Personal Notes Management
         let bookmarksMap = {{}};
+        const chatHistoryByRepo = {{}};
         try {{
             const cachedBm = localStorage.getItem('gh_bookmarks');
             if (cachedBm) bookmarksMap = JSON.parse(cachedBm);
@@ -3156,6 +3206,14 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 exportCopyBtn: "📋 Sao chép Markdown",
                 exportCopied: "✓ Đã sao chép Markdown vào clipboard!",
                 exportCloseBtn: "Đóng",
+                btnWatchlistModal: "⭐ Watchlist",
+                btnHistoryModal: "📈 Lịch sử",
+                historyModalTitle: "📈 Lịch sử Trending & Biến động Sao",
+                historyModalSubtitle: "Các repository được ghi nhận trong cơ sở dữ liệu snapshot qua nhiều lần chạy. Chọn một repo để xem chi tiết từng mốc:",
+                watchlistModalTitle: "⭐ Quản lý Watchlist (watchlist.json)",
+                watchlistModalSubtitle: "Nhập các mục cách nhau bằng dấu phẩy. Hệ thống sẽ chấm điểm ưu tiên ngay trong các lần tìm kiếm tiếp theo:",
+                wlSaveBtn: "💾 Lưu Watchlist",
+                wlCloseBtn: "Đóng",
                 statusBookmarked: "⭐ Đã lưu (Bookmark)",
                 bmPersonalNotes: "⭐ Ghi chú cá nhân",
 
@@ -3431,6 +3489,14 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 exportCopyBtn: "📋 Copy Markdown",
                 exportCopied: "✓ Copied Markdown to clipboard!",
                 exportCloseBtn: "Close",
+                btnWatchlistModal: "⭐ Watchlist",
+                btnHistoryModal: "📈 History",
+                historyModalTitle: "📈 Trending History & Star Trajectory",
+                historyModalSubtitle: "Repositories recorded in the snapshot SQLite database across runs. Click any repository to inspect its snapshots:",
+                watchlistModalTitle: "⭐ Manage Watchlist (watchlist.json)",
+                watchlistModalSubtitle: "Enter comma-separated items. Preferences immediately influence match scores on upcoming searches:",
+                wlSaveBtn: "💾 Save Watchlist",
+                wlCloseBtn: "Close",
                 statusBookmarked: "⭐ Bookmarked",
                 bmPersonalNotes: "⭐ Personal Notes",
 
@@ -3757,6 +3823,14 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             setText('lblWatchlistText', t.lblWatchlistText);
             setText('lblAltText', t.lblAltText);
             setText('syncWatchlistBtn', t.syncWatchlist);
+            setText('watchlistModalBtn', t.btnWatchlistModal);
+            setText('historyModalBtn', t.btnHistoryModal);
+            setText('historyModalTitle', t.historyModalTitle);
+            setText('historyModalSubtitle', t.historyModalSubtitle);
+            setText('watchlistModalTitle', t.watchlistModalTitle);
+            setText('watchlistModalSubtitle', t.watchlistModalSubtitle);
+            setText('wlSaveBtn', t.wlSaveBtn);
+            setText('wlCloseBtn', t.wlCloseBtn);
             setText('lblAdvancedToggle', t.lblAdvancedToggle);
             setText('lblAdvancedTitle', t.lblAdvancedTitle);
             setText('lblHelpHint', t.lblHelpHint);
@@ -4376,16 +4450,21 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
 
                         try {{
                             const aiOpts = getSelectedAiOptions();
+                            const repoHistory = (chatHistoryByRepo[raw.name] || []).slice(-6);
                             const res = await fetch('/api/chat', {{
                                 method: 'POST',
                                 headers: {{ 'Content-Type': 'application/json' }},
-                                body: JSON.stringify({{ full_name: raw.name, question: q, ...aiOpts }})
+                                body: JSON.stringify({{ full_name: raw.name, question: q, history: repoHistory, ...aiOpts }})
                             }});
                             const data = await res.json();
                             loadingMsg.remove();
+                            const answerText = data.answer || t.chatEmptyAns;
+                            if (!chatHistoryByRepo[raw.name]) chatHistoryByRepo[raw.name] = [];
+                            chatHistoryByRepo[raw.name].push({{ role: 'user', content: q }});
+                            if (data.answer) chatHistoryByRepo[raw.name].push({{ role: 'assistant', content: data.answer }});
                             const ansMsg = document.createElement('div');
                             ansMsg.style.cssText = 'color:var(--text-main); background:rgba(63,185,80,0.08); padding:6px 8px; border-radius:4px; border-left:2px solid var(--accent-green); white-space:pre-wrap; line-height:1.4;';
-                            ansMsg.textContent = data.answer || t.chatEmptyAns;
+                            ansMsg.textContent = answerText;
                             chatMessages.appendChild(ansMsg);
                             chatMessages.scrollTop = chatMessages.scrollHeight;
                         }} catch (e) {{
@@ -6549,6 +6628,159 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 document.execCommand('copy');
                 alert(t.exportCopied);
             }});
+        }}
+
+        // History & Trajectory Modal
+        async function openHistoryModal() {{
+            const modal = document.getElementById('historyModal');
+            const body = document.getElementById('historyModalBody');
+            const trajBox = document.getElementById('historyTrajectoryBox');
+            if (!modal || !body) return;
+            modal.style.display = 'flex';
+            if (trajBox) trajBox.style.display = 'none';
+            body.textContent = (currentLang === 'vi') ? 'Đang tải dữ liệu lịch sử…' : 'Loading snapshot history…';
+            try {{
+                const res = await fetch('/api/history');
+                const data = await res.json();
+                const items = data.items || [];
+                if (!items.length) {{
+                    body.textContent = (currentLang === 'vi')
+                        ? 'Chưa có snapshot nào trong cơ sở dữ liệu. Hãy tìm kiếm hoặc chạy trending để lưu lịch sử.'
+                        : 'No snapshots recorded yet. Run trending or search first.';
+                    return;
+                }}
+                body.innerHTML = '';
+                const table = document.createElement('table');
+                table.style.cssText = 'width:100%; border-collapse:collapse; font-size:0.81rem;';
+                const header = document.createElement('tr');
+                header.style.cssText = 'border-bottom:1px solid var(--border); color:var(--text-muted); text-align:left;';
+                const cols = (currentLang === 'vi')
+                    ? ['Repository', 'Số lần', 'Stars mới nhất', 'Biến động', 'Lần cuối']
+                    : ['Repository', 'Seen', 'Latest Stars', 'Delta', 'Last Seen'];
+                cols.forEach(c => {{
+                    const th = document.createElement('th');
+                    th.style.cssText = 'padding:6px 8px;';
+                    th.textContent = c;
+                    header.appendChild(th);
+                }});
+                table.appendChild(header);
+                items.forEach(item => {{
+                    const tr = document.createElement('tr');
+                    tr.style.cssText = 'border-bottom:1px solid rgba(48,54,61,0.5); cursor:pointer;';
+                    tr.addEventListener('click', () => loadRepoTrajectory(item.full_name));
+                    const tdName = document.createElement('td');
+                    tdName.style.cssText = 'padding:7px 8px; color:var(--accent-blue); font-weight:600;';
+                    tdName.textContent = item.full_name;
+                    const tdSeen = document.createElement('td');
+                    tdSeen.style.cssText = 'padding:7px 8px;';
+                    tdSeen.textContent = `${{item.times_seen}}x`;
+                    const tdStars = document.createElement('td');
+                    tdStars.style.cssText = 'padding:7px 8px;';
+                    tdStars.textContent = (item.stars_total || 0).toLocaleString();
+                    const tdDelta = document.createElement('td');
+                    tdDelta.style.cssText = 'padding:7px 8px; color:var(--accent-green);';
+                    tdDelta.textContent = item.star_delta > 0 ? `+${{item.star_delta.toLocaleString()}}` : '0';
+                    const tdDate = document.createElement('td');
+                    tdDate.style.cssText = 'padding:7px 8px; color:var(--text-muted);';
+                    tdDate.textContent = (item.last_seen_at || '').slice(0, 16).replace('T', ' ');
+                    tr.append(tdName, tdSeen, tdStars, tdDelta, tdDate);
+                    table.appendChild(tr);
+                }});
+                body.appendChild(table);
+            }} catch (e) {{
+                body.textContent = ((currentLang === 'vi') ? 'Lỗi tải lịch sử: ' : 'History load failed: ') + e.message;
+            }}
+        }}
+
+        async function loadRepoTrajectory(fullName) {{
+            const trajBox = document.getElementById('historyTrajectoryBox');
+            if (!trajBox) return;
+            trajBox.style.display = 'block';
+            trajBox.textContent = (currentLang === 'vi') ? `Đang tải lịch sử ${{fullName}}…` : `Loading ${{fullName}}…`;
+            try {{
+                const res = await fetch('/api/history?repo=' + encodeURIComponent(fullName));
+                const data = await res.json();
+                trajBox.innerHTML = '';
+                const title = document.createElement('div');
+                title.style.cssText = 'font-weight:700; color:var(--text-bright); margin-bottom:8px;';
+                title.textContent = `${{fullName}} · ${{data.times_seen || 0}} snapshots`;
+                trajBox.appendChild(title);
+                const snaps = data.snapshots || [];
+                snaps.slice(-10).forEach(s => {{
+                    const row = document.createElement('div');
+                    row.style.cssText = 'display:flex; justify-content:space-between; padding:3px 0; font-size:0.79rem; border-bottom:1px dashed rgba(48,54,61,0.4);';
+                    const left = document.createElement('span');
+                    left.style.color = 'var(--text-muted)';
+                    left.textContent = (s.captured_at || '').slice(0, 19).replace('T', ' ');
+                    const right = document.createElement('span');
+                    right.textContent = `★ ${{(s.stars_total || 0).toLocaleString()}} (+${{(s.stars_since || 0).toLocaleString()}}) ${{s.velocity_badge || ''}}`;
+                    row.append(left, right);
+                    trajBox.appendChild(row);
+                }});
+            }} catch (e) {{
+                trajBox.textContent = e.message;
+            }}
+        }}
+
+        function closeHistoryModal() {{
+            const modal = document.getElementById('historyModal');
+            if (modal) modal.style.display = 'none';
+        }}
+
+        // Watchlist Editor Modal
+        async function openWatchlistModal() {{
+            const modal = document.getElementById('watchlistModal');
+            const statusEl = document.getElementById('wlSaveStatus');
+            if (!modal) return;
+            if (statusEl) statusEl.textContent = '';
+            modal.style.display = 'flex';
+            try {{
+                const res = await fetch('/api/watchlist');
+                const wl = await res.json();
+                document.getElementById('wlKeywordsInput').value = (wl.keywords || []).join(', ');
+                document.getElementById('wlLanguagesInput').value = (wl.languages || []).join(', ');
+                document.getElementById('wlCategoriesInput').value = (wl.categories || []).join(', ');
+            }} catch (e) {{
+                if (statusEl) {{
+                    statusEl.style.color = '#f85149';
+                    statusEl.textContent = e.message;
+                }}
+            }}
+        }}
+
+        async function saveWatchlistFromModal() {{
+            const statusEl = document.getElementById('wlSaveStatus');
+            const splitList = (val) => (val || '').split(',').map(s => s.trim()).filter(Boolean);
+            const payload = {{
+                keywords: splitList(document.getElementById('wlKeywordsInput').value),
+                languages: splitList(document.getElementById('wlLanguagesInput').value),
+                categories: splitList(document.getElementById('wlCategoriesInput').value),
+            }};
+            try {{
+                const res = await fetch('/api/watchlist', {{
+                    method: 'POST',
+                    headers: {{ 'Content-Type': 'application/json' }},
+                    body: JSON.stringify(payload),
+                }});
+                const data = await res.json();
+                if (!res.ok || data.error) throw new Error(data.error || 'Save failed');
+                if (statusEl) {{
+                    statusEl.style.color = 'var(--accent-green)';
+                    statusEl.textContent = (currentLang === 'vi')
+                        ? '✓ Đã lưu watchlist.json và áp dụng ngay cho server!'
+                        : '✓ Saved watchlist.json and updated server!';
+                }}
+            }} catch (e) {{
+                if (statusEl) {{
+                    statusEl.style.color = '#f85149';
+                    statusEl.textContent = e.message;
+                }}
+            }}
+        }}
+
+        function closeWatchlistModal() {{
+            const modal = document.getElementById('watchlistModal');
+            if (modal) modal.style.display = 'none';
         }}
 
         // Final Startup Initialization (after all variables & functions are declared)

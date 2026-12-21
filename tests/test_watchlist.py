@@ -58,6 +58,25 @@ class TestWatchlist(unittest.TestCase):
         self.assertEqual(merged["languages"], ["Python", "Rust"])
         self.assertEqual(merged["categories"], ["AI"])
 
+    def test_save_and_reload_watchlist(self):
+        import os
+        import tempfile
+        from src.watchlist import save_watchlist
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg = os.path.join(tmpdir, "watchlist.json")
+            saved = save_watchlist(
+                {
+                    "keywords": [" agent ", "rag", "agent", ""],
+                    "languages": ["Rust", "Python"],
+                    "categories": ["AI & Machine Learning"],
+                },
+                config_path=cfg,
+            )
+            self.assertEqual(saved["keywords"], ["agent", "rag"])
+            reloaded = load_watchlist(config_path=cfg)
+            self.assertEqual(reloaded, saved)
+
 
 if __name__ == "__main__":
     unittest.main()

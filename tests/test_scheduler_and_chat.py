@@ -79,6 +79,36 @@ class TestRepoChat(unittest.TestCase):
         req = mock_urlopen.call_args.args[0]
         self.assertEqual(req.full_url, "https://api.deepseek.com/chat/completions")
 
+    @patch("src.research.collect_code_context_sources")
+    @patch("src.repo_chat.fetch_repo_readme", return_value="# Cool Tool\nSupports local Docker sandbox.")
+    @patch("src.analyzer.urllib.request.urlopen")
+    def test_ask_repo_includes_multi_turn_history_and_code_context(self, mock_urlopen, mock_fetch, mock_code):
+        mock_code.return_value = ([{"id": "S2", "title": "Cấu trúc file chính", "content": "Dockerfile\nsrc/main.py"}], [])
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = json.dumps({
+            "choices": [{"message": {"content": "Kiến trúc dùng Docker từ src/main.py [S2]."}}]
+        }).encode("utf-8")
+        mock_urlopen.return_value.__enter__.return_value = mock_resp
+
+        res = ask_repo(
+            "cool/agent-runner",
+            "Kiến trúc file code thế nào?",
+            use_ai=True,
+            provider="deepseek",
+            deepseek_api_key="ds-chat-key",
+            cached_analysis=self.mock_analysis,
+            history=[
+                {"role": "user", "content": "Dự án dùng ngôn ngữ gì?"},
+                {"role": "assistant", "content": "Dùng Python và Docker."},
+            ],
+        )
+        self.assertIn("[S2]", res["answer"])
+        req = mock_urlopen.call_args.args[0]
+        sent_body = json.loads(req.data.decode("utf-8"))
+        user_msg = sent_body["messages"][-1]["content"]
+        self.assertIn("Dự án dùng ngôn ngữ gì?", user_msg)
+        self.assertIn("src/main.py", user_msg)
+
 
 class TestScheduler(unittest.TestCase):
 

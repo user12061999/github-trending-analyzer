@@ -449,6 +449,27 @@ class TestGitHubSearch(unittest.TestCase):
         html = generate_html_dashboard([], search_endpoint='/api/search')
         self.assertIn('id="batchAiSearch"', html)
         self.assertIn('batch_ai: useBatchAi', html)
+        self.assertIn('id="historyModal"', html)
+        self.assertIn('id="watchlistModal"', html)
+        self.assertIn('openHistoryModal', html)
+        self.assertIn('openWatchlistModal', html)
+        self.assertIn('chatHistoryByRepo', html)
+
+    def test_recent_history_summary_and_trajectory_snapshots(self):
+        import tempfile
+        from src.history_db import get_recent_history_summary, get_repo_trajectory, save_snapshot
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = f"{tmpdir}/hist.db"
+            save_snapshot({'name': 'org/alpha', 'stars_total': '1,000', 'stars_since': '50', 'category': 'AI'}, db_path=db_path)
+            save_snapshot({'name': 'org/alpha', 'stars_total': '1,250', 'stars_since': '250', 'category': 'AI'}, db_path=db_path)
+            traj = get_repo_trajectory('org/alpha', db_path=db_path)
+            self.assertEqual(traj['times_seen'], 2)
+            self.assertEqual(len(traj['snapshots']), 2)
+            summary = get_recent_history_summary(limit=10, db_path=db_path)
+            self.assertEqual(len(summary), 1)
+            self.assertEqual(summary[0]['full_name'], 'org/alpha')
+            self.assertEqual(summary[0]['star_delta'], 250)
 
 
 

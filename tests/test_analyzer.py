@@ -520,6 +520,50 @@ class TestAnalyzerEngine(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 402)
         self.assertIn("402", str(ctx.exception))
 
+    def test_analyze_batch_parallel_preserves_input_order(self):
+        import time
+        from src.analyzer import RepoAnalysis, analyze_batch
+
+        repos = [
+            TrendingRepo(
+                name=f"org/repo-{i}",
+                owner="org",
+                repo=f"repo-{i}",
+                url=f"https://github.com/org/repo-{i}",
+                description=f"Tool {i}",
+                language="Python",
+                language_color="#3572A5",
+                stars_total="100",
+                forks_total="10",
+                stars_since="20",
+                timeframe="daily",
+            )
+            for i in range(4)
+        ]
+
+        def fake_analyze(repo_item, **kwargs):
+            # Reverse sleep so later items finish earlier
+            idx = int(repo_item.repo.split("-")[1])
+            time.sleep(0.01 * (4 - idx))
+            return RepoAnalysis(
+                name=repo_item.name,
+                owner=repo_item.owner,
+                repo=repo_item.repo,
+                url=repo_item.url,
+                language=repo_item.language,
+                stars_total=repo_item.stars_total,
+                stars_since=repo_item.stars_since,
+                timeframe=repo_item.timeframe,
+                description=repo_item.description,
+                category="Developer Tool",
+                core_purpose="ok",
+            )
+
+        with patch("src.analyzer.analyze_repository", side_effect=fake_analyze):
+            results = analyze_batch(repos, max_workers=4)
+
+        self.assertEqual([r.name for r in results], [f"org/repo-{i}" for i in range(4)])
+
 
 if __name__ == "__main__":
     unittest.main()
