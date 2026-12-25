@@ -10,7 +10,7 @@ NAME = 'github-trending-analyzer-2026-10-01'
 
 def main():
     files = [ROOT / name for name in (
-        'gh_trending.py', 'trending', 'README.md', '.env.example',
+        'gh_trending.py', 'trending', 'README.md', '.env.example', 'src/discovery.html',
         'watchlist.json', 'SKILL.md', 'PROJECT_REVIEW.md', 'RESEARCH_SAMPLE_VI.md')]
     for folder, pattern in [('src', '*.py'), ('tests', '*.py'), ('docs', '*.md'), ('scripts', '*.py'), ('.agents/skills/github-trending-analyzer', '*.md')]:
         files.extend(sorted((ROOT / folder).rglob(pattern)))

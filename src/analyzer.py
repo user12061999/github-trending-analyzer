@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Any, Tuple
 
+from src.ai_activity import outbound
 from src.alternatives import detect_commercial_alternative
 from src.fetcher import clean_markdown_for_analysis, fetch_repo_readme
 from src.maturity import calculate_velocity, collect_maturity_signals, evaluate_maturity, extract_quick_run, extract_tech_stack
@@ -1070,13 +1071,14 @@ def call_ai_completion_with_usage(
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(endpoint, data=data, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=req_timeout) as resp:
+        with outbound(provider, endpoint), urllib.request.urlopen(req, timeout=req_timeout) as resp:
             body = resp.read().decode("utf-8-sig")
             result = json.loads(body)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise AIProviderError(f"API ({provider}) trả về phản hồi HTTP không phải JSON hợp lệ.", provider=provider) from exc
     except urllib.error.HTTPError as exc:
-        raise _format_http_ai_error(exc, provider, model) from exc
+        with exc:
+            raise _format_http_ai_error(exc, provider, model) from exc
 
     usage: Optional[Dict[str, int]] = None
     if provider in ("deepseek", "openai", "custom"):

@@ -13,18 +13,16 @@ và có thể phát sinh phí theo tài khoản của bạn.
 | `--provider deepseek`, `openai`, `gemini` hoặc `custom` | Tự bật AI dù không có `--ai` |
 | `--api-key`, `--deepseek-key`, `--openai-key`, `--gemini-key` hoặc `--base-url` có giá trị | Tự bật AI; giới hạn truyền cấu hình vào server/lịch chạy được ghi ở mục 4 |
 | Chỉ có `--provider auto`, `--model`, `--deep` hoặc các biến môi trường AI | Chưa bật AI; `--deep` chỉ mở rộng dữ liệu thu thập |
-| Dashboard: bật **Dùng AI cho cả danh sách tìm kiếm** rồi tìm kiếm | Dùng lựa chọn provider/model/key trong **Tùy chọn**, hoặc cấu hình mặc định server |
+| Dashboard: bật **Dùng AI cho cả danh sách tìm kiếm** rồi tìm kiếm | Xác nhận một lần cho cả danh sách với provider/model/key trong **Tùy chọn** |
 | Dashboard: bấm nút phân tích AI trên một thẻ | Yêu cầu AI cho riêng repo đó, kể cả khi server khởi động không có `--ai` |
-| Dashboard: gửi câu hỏi Q&A | Dùng provider trong **Tùy chọn**; **Mặc định server** theo cấu hình server, còn **Chỉ Heuristic** dùng heuristic |
+| Dashboard: gửi câu hỏi Q&A | Mặc định dùng heuristic. Nếu chọn provider, xác nhận trước từng câu hỏi |
 
 Checkbox AI cho cả danh sách mặc định tắt. Khi tắt, tìm kiếm không gọi AI mới
 cho cả danh sách, kể cả khi server chạy với `--ai`. Dashboard có thể khôi phục
 bản phân tích AI đã lưu trong SQLite tối đa 24 giờ; thấy nhãn AI không có nghĩa
 vừa phát sinh một request mới. Chế độ tìm kiếm sâu bỏ qua cache phân tích AI này.
 
-Nút phân tích AI trên từng thẻ dùng provider/model đang chọn. **Mặc định server**
-giữ cấu hình AI của server; nếu server chưa bật AI và không có key/base URL tạm,
-request báo AI đang tắt. Chọn provider cụ thể để bật AI cho riêng request đó.
+Nút phân tích AI trên từng thẻ dùng provider/model đang chọn. Dashboard khởi động với AI tắt dù server có cờ `--ai`.
 **Chỉ Heuristic** vô hiệu hóa nút AI từng thẻ; server cũng từ chối request AI
 có lựa chọn này, kể cả khi có key hoặc server đã bật AI. Q&A dùng heuristic.
 
@@ -97,8 +95,8 @@ python3 gh_trending.py --ai --provider openai --model gpt-4o-mini --limit 5
 # API tương thích OpenAI; cần AI_API_KEY trong môi trường
 python3 gh_trending.py --ai --provider custom --base-url https://openrouter.ai/api/v1 --model qwen/qwen-2.5-72b-instruct --limit 5
 
-# Dashboard: môi trường có key DeepSeek; chọn AI cho danh sách hoặc dùng nút từng thẻ/Q&A
-python3 gh_trending.py --serve --ai --provider deepseek
+# Dashboard: chọn DeepSeek và Dùng khóa môi trường trong Tùy chọn nếu đã đặt DEEPSEEK_API_KEY
+python3 gh_trending.py --serve
 ```
 
 Trên Windows, thay `python3` bằng `py -3` nếu cần. Chọn model có sẵn ở provider
@@ -106,26 +104,11 @@ của bạn; tên model trong ví dụ không bảo đảm tài khoản của b�
 
 ## 4. Dashboard, server và lịch chạy
 
-`--serve`, `--schedule-once` và `--daemon` nhận lựa chọn bật AI, `--provider`
-và `--model`. Các cờ `--api-key`, `--deepseek-key`, `--openai-key`,
-`--gemini-key` và `--base-url` hiện chỉ truyền giá trị vào pipeline CLI phân tích
-trực tiếp; giá trị đó chưa được chuyển vào server hoặc lịch chạy. Các cờ này
-vẫn có thể bật trạng thái AI, nên server/lịch có thể dùng key từ môi trường.
+Trong **⚙️ Tùy chọn**, chọn provider, nhập khóa dùng một lần hoặc bật **Dùng khóa môi trường** cho DeepSeek, OpenAI hoặc Gemini. Ba lựa chọn này luôn dùng URL chính thức. Khi thiếu khóa, thao tác AI dừng lại. Trước khi gửi, kiểm tra model, URL và nguồn khóa trong hộp xác nhận. Q&A có thể gửi cả lịch sử gần đây và nội dung repo.
 
-Với server và lịch chạy, đặt key/base URL qua các biến trong bảng ở mục 2.
-Dashboard còn cho nhập provider, key tạm và cấu hình custom cho từng request
-trong **⚙️ Tùy chọn**. Provider/model được gửi trong request ghi đè mặc định
-server. Với **Mặc định server**, model của server được giữ. Nếu chọn provider
-khác provider cấu hình server và không gửi model, dùng biến model/mặc định của
-provider mới; model của server chỉ được kế thừa khi chọn cùng provider.
-Các lựa chọn provider có sẵn trên dashboard gửi model ghi trong lựa chọn đó.
-Model và base URL trong ô custom chỉ được gửi khi chọn **Custom**, tránh dùng
-lại giá trị custom cũ khi chuyển provider.
+Dashboard không lưu khóa vào `sessionStorage`. Khi tải lại trang hoặc chuyển sang Discovery, Trending trở về **Chỉ Heuristic**. Custom cần model, khóa nhập riêng và URL HTTPS có trong `TRENDING_ALLOWED_BASES` (các URL gốc cách nhau bằng dấu phẩy). Discovery có cấu hình riêng với `DISCOVERY_ALLOWED_BASES`. Cả hai danh sách mặc định trống.
 
-Key tạm được lưu trong `sessionStorage` của tab và gửi tới server local để gọi
-provider. Nút **Xóa API Key phiên** xóa key tạm; nếu môi trường server vẫn có
-key, request sau có thể dùng key môi trường. Có thể chọn **Chỉ Heuristic** cho
-Q&A hoặc tắt checkbox AI cho cả danh sách để dùng các đường xử lý tương ứng.
+`--schedule-once` và `--daemon` vẫn nhận lựa chọn bật AI, `--provider` và `--model`. Với lịch chạy, đặt key/base URL qua biến môi trường ở mục 2. Giá trị các cờ khóa và `--base-url` chỉ truyền vào CLI trực tiếp, nhưng các cờ này có thể bật AI cho lịch chạy.
 
 Hỏi đáp `ask` trong menu terminal `-i` hiện dùng heuristic, kể cả khi bước phân
 tích danh sách đã chạy với `--ai`. Dùng Q&A trên dashboard nếu cần hỏi qua AI.

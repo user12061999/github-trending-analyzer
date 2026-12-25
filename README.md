@@ -217,7 +217,7 @@ fervent-fermi/
 │   ├── formatter.py          # Format thẻ bo màu Terminal & xuất Markdown
 │   └── html_dashboard.py     # Sinh giao diện Web Dark-mode & Live Server
 ├── reports/                  # Thư mục lưu trữ báo cáo tự động định kỳ
-├── tests/                    # Bộ 72 kiểm thử tự động
+├── tests/                    # Bộ kiểm thử tự động
 ├── .env.example              # Mẫu cấu hình API key
 └── README.md                 # Hướng dẫn sử dụng
 ```
@@ -227,8 +227,12 @@ fervent-fermi/
 ## 🧪 Chạy kiểm thử tự động
 
 ```bash
+python3 scripts/test_offline.py
+# Hoặc chạy unittest thông thường:
 python3 -m unittest discover tests
 ```
+
+Trên Windows có thể dùng `python scripts/test_offline.py`. Lệnh này chặn các thao tác phân giải tên và kết nối socket ra ngoài trong tiến trình Python chạy test, vẫn cho phép dashboard thử nghiệm trên loopback. Nếu có thao tác bị chặn, lệnh báo tên bài kiểm thử và trả mã lỗi kể cả khi ứng dụng bắt ngoại lệ. Cơ chế này không kiểm soát tiến trình con hoặc kết nối của thư viện native ngoài các sự kiện audit của Python.
 
 ## Phân tích nội dung sâu
 
@@ -286,8 +290,7 @@ cần cấu hình certificate cho interpreter; công cụ không tắt xác minh
 # Mặc định mở http://127.0.0.1:8766/; Ctrl+C để dừng.
 # Đọc thêm tài liệu liên kết khi tìm kiếm:
 ./trending --serve --deep
-# Đặt GEMINI_API_KEY trong môi trường, rồi chọn Gemini làm mặc định server:
-./trending --serve --deep --ai --provider gemini
+# Để dùng Gemini: chọn Gemini trong Tùy chọn, nhập khóa hoặc bật Dùng khóa môi trường.
 ```
 
 Dashboard local có **Từ khóa**, **Số lượng project** (1–30), **Ngôn ngữ**,
@@ -320,10 +323,30 @@ luôn giới hạn ở repository công khai. Không cần API key để tìm Gi
 heuristic. Dashboard có thể gọi AI theo provider trong **⚙️ Tùy chọn** dù server
 không có `--ai`. Checkbox **Dùng AI cho cả danh sách tìm kiếm** mặc định tắt;
 chỉ bật khi muốn gọi AI cho danh sách. Nút phân tích AI trên từng thẻ và Q&A
-có đường gọi riêng; xem [điều kiện kích hoạt và cách chọn provider](docs/CAU_HINH_AI.md).
+có đường gọi riêng. Trending mặc định tắt AI, không khôi phục khóa từ trình duyệt và yêu cầu xác nhận mỗi thao tác có dùng AI. Custom cần URL HTTPS trong `TRENDING_ALLOWED_BASES`. Xem [điều kiện kích hoạt và cách chọn provider](docs/CAU_HINH_AI.md).
 
 Dashboard HTML xuất bằng `--web` vẫn là snapshot và chỉ lọc dữ liệu đã tải.
 Muốn lấy project mới trực tiếp từ nút Tìm kiếm, dùng chế độ `--serve`.
+
+### Nhật ký AI
+
+Mở **Nhật ký AI** trên dashboard và bấm **Làm mới** để xem tổng lượt thử gọi mô hình cùng 100 mục gần nhất kể từ khi khởi động server. Mỗi mục ghi thời điểm, tác vụ, provider, tên miền ban đầu và trạng thái. **Đã nhận JSON** chỉ xác nhận phản hồi đọc được, không xác nhận chất lượng phân tích hay chi phí. Nhật ký nằm trong RAM, không chứa khóa, câu hỏi hoặc câu trả lời. Không tính kết quả cache, API tìm kiếm nguồn, embedding Ollama, CLI, lịch chạy hay OpenCode.
+
+### AI Discovery — Tìm theo nhu cầu
+
+Chạy `python gh_trending.py --serve` rồi chọn **AI Discovery** hoặc mở `/#discovery` trên server vừa chạy. Nhập mục tiêu bằng tiếng Việt, ví dụ “Tìm công cụ tối ưu texture khi xuất playable ads bằng Unity và Luna”. Bạn có thể lưu hồ sơ “Unity, Luna Playworks, C#” để rút ngắn các truy vấn sau.
+
+- Chọn GitHub, GitHub Issues, Stack Overflow, Hacker News, tài liệu Playworks hoặc Web. Kho tài liệu trực tiếp dùng các trang Playworks chọn lọc. Web dùng Brave Search, cần biến môi trường `BRAVE_SEARCH_API_KEY`. `GITHUB_TOKEN` giúp tăng hạn mức GitHub. Nguồn bị giới hạn sẽ có cảnh báo; danh sách vẫn giữ các nguồn thành công.
+- Chế độ Nhanh / Chuyên sâu / Toàn diện giới hạn lần lượt 30 / 100 / 300 ứng viên, đọc tối đa 3 / 6 / 12 README và trả về tối đa 40 kết quả. Kết quả tìm kiếm công khai được lưu trong bộ nhớ tối đa 15 phút, bài Playworks tối đa 1 giờ. README dùng cache sẵn có.
+- Discovery mặc định tắt AI kể cả khi Trending chạy với `--ai`. Chọn DeepSeek, OpenAI hoặc Gemini và nhập khóa cho từng thao tác hoặc chủ động chọn dùng khóa môi trường tương ứng (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`). Discovery chỉ dùng URL chính thức của ba dịch vụ này, bỏ qua URL môi trường. Custom cần khóa nhập riêng và URL HTTPS nằm trong `DISCOVERY_ALLOWED_BASES` (danh sách URL gốc cách nhau bằng dấu phẩy, mặc định trống).
+- Mỗi lần tìm có dùng AI cần xác nhận tối đa hai lượt gọi có thể tính phí. Thiếu khóa sẽ dừng thao tác; chọn **Tắt AI** để tìm bằng từ khóa. Nếu AI gặp lỗi khi xử lý, Discovery có thể dùng kết quả cục bộ. Discovery không lưu khóa trong trình duyệt. Mỗi lần thử gọi AI ghi thời điểm, provider và tên miền vào terminal, không ghi khóa hoặc nội dung.
+- Từ khóa có thể chứa một phần hồ sơ và được gửi đến các nguồn đã chọn. AI nhận mô tả, hồ sơ nếu bật và các trích đoạn công khai. Không nhập bí mật. Điểm phù hợp là ước tính từ nội dung, không chứng nhận khả năng chạy trong dự án.
+- Hồ sơ, 20 truy vấn gần nhất, mục đã lưu và danh sách theo dõi nằm trong `localStorage` theo trình duyệt và cổng server. Chọn **Đang theo dõi** rồi chạy lại truy vấn để đánh dấu URL mới. **Trending theo hồ sơ** lọc các dự án Trending đang tải trên dashboard. Không tự chạy tìm kiếm nền hay tự trừ phí AI.
+- Có thể chọn thêm Tavily nếu server có `TAVILY_API_KEY`. Brave và Tavily có thể tính phí theo truy vấn.
+
+**Tạo báo cáo** dùng các mục đã chọn để so sánh hoặc tối đa 12 kết quả đầu đang hiển thị. Khi bật AI, thao tác này gửi mục tiêu và các nguồn đã chọn cho nhà cung cấp thêm một lần. Nếu AI không trả về nhận định có mã nguồn hợp lệ, dashboard dùng trích đoạn cục bộ. Hãy đối chiếu nội dung với các liên kết `[S1]`, `[S2]` trước khi áp dụng.
+
+Bạn có thể sửa bản nháp Markdown rồi chọn **Lưu báo cáo**. Báo cáo được lưu vào SQLite cùng cơ sở dữ liệu lịch sử trên máy chạy server. Mở **Thư viện báo cáo**, nhấn **Tìm báo cáo** với ô trống để xem 50 mục gần nhất hoặc nhập từ khóa không dấu. Chọn một mục để sửa hoặc xóa. Nếu đặt `DISCOVERY_EMBED_MODEL` thành tên mô hình đã cài trong Ollama, server gửi nội dung và từ khóa tới Ollama cục bộ ở `127.0.0.1:11434` để hỗ trợ tìm theo ngữ nghĩa.
 
 ### Phạm vi tìm kiếm từ khóa
 

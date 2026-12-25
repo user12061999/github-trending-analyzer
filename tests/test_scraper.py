@@ -109,6 +109,8 @@ class TestGitHubTrendingScraper(unittest.TestCase):
             opener = MagicMock(side_effect=[err_503, ok_resp])
             res = urlopen_with_retry(req, retries=2, backoff_seconds=0.1, opener=opener)
         self.assertIs(res, ok_resp)
+        self.assertTrue(err_503.closed)
+        ok_resp.close.assert_not_called()
         self.assertEqual(opener.call_count, 2)
         mock_sleep.assert_called_once()
 
@@ -117,6 +119,17 @@ class TestGitHubTrendingScraper(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError):
             urlopen_with_retry(req, retries=2, backoff_seconds=0.0, opener=opener_404)
         self.assertEqual(opener_404.call_count, 1)
+        self.assertTrue(err_404.closed)
+
+    def test_http_errors_close_before_backoff_and_after_last_attempt(self):
+        req = urllib.request.Request('https://example.com')
+        errors = [urllib.error.HTTPError(req.full_url, 429, 'rate', {}, io.BytesIO(b'busy')) for _ in range(2)]
+        opener = MagicMock(side_effect=errors)
+        with patch('src.scraper.time.sleep', side_effect=lambda _: self.assertTrue(errors[0].closed)):
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                urlopen_with_retry(req, retries=1, opener=opener)
+        self.assertIs(caught.exception, errors[1])
+        self.assertTrue(errors[1].closed)
 
 
 if __name__ == "__main__":

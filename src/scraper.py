@@ -249,28 +249,24 @@ def urlopen_with_retry(
     backoff_seconds: float = 0.5,
     opener: Optional[Callable] = None,
 ):
-    """Open a URL with exponential backoff retry on transient network / rate-limit errors."""
+    """Return an open success response. HTTP errors retain their status but their streams are closed."""
     open_fn = opener or urllib.request.urlopen
     attempts = max(1, retries + 1)
-    last_exc = None
     for attempt in range(attempts):
         try:
             if context is not None:
                 return open_fn(req, timeout=timeout, context=context)
             return open_fn(req, timeout=timeout)
         except urllib.error.HTTPError as exc:
-            last_exc = exc
+            exc.close()
             if exc.code not in RETRYABLE_HTTP_CODES or attempt >= attempts - 1:
                 raise
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            last_exc = exc
+        except (urllib.error.URLError, TimeoutError, OSError):
             if attempt >= attempts - 1:
                 raise
         delay = backoff_seconds * (2 ** attempt)
         if delay > 0:
             time.sleep(delay)
-    if last_exc is not None:
-        raise last_exc
 
 
 def fetch_trending_html(language: Optional[str] = None, since: str = "daily", timeout: int = 15) -> str:

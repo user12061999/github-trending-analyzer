@@ -3,6 +3,7 @@
 import json
 import os
 import webbrowser
+from pathlib import Path
 from datetime import datetime
 from typing import List
 
@@ -21,6 +22,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
 
     endpoint_json = json.dumps(search_endpoint).replace("<", "\\u003c")
     search_help = "Để trống từ khóa: lấy GitHub Trending, xếp theo stars mới giảm dần. Có từ khóa: tìm bằng GitHub Search. Tối đa 30 project mỗi lượt." if search_endpoint else f"Tìm trong {len(analyses)} project đã tải. Mở tìm kiếm GitHub bằng ./trending --serve."
+    discovery = Path(__file__).with_name('discovery.html').read_text(encoding='utf-8') if search_endpoint else ''
     html = rf"""<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -2574,6 +2576,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 </div>
             </div>
 
+            {discovery}
             <form id="searchForm" class="search-form">
                 <!-- Clean Hero Search Bar -->
                 <div class="search-bar-primary">
@@ -2644,31 +2647,31 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                         </div>
                         <div class="advanced-field" {'hidden' if not search_endpoint else ''}>
                             <label id="lblAiProvider" for="aiProvider">Provider AI (DeepSeek / OpenAI / Gemini / Custom)</label>
-                            <select id="aiProvider" onchange="onAiProviderChange(); updateAdvancedBadge();">
-                                <option id="optAiServer" value="server">Mặc định server</option>
+                            <select id="aiProvider" autocomplete="off" onchange="onAiProviderChange(); updateAdvancedBadge();">
+                                <option id="optAiHeuristic" value="heuristic">⚡ Chỉ Heuristic (Không AI)</option>
                                 <option id="optAiDeepSeekChat" value="deepseek:deepseek-chat">🚀 DeepSeek AI (deepseek-chat)</option>
                                 <option id="optAiDeepSeekReasoner" value="deepseek:deepseek-reasoner">🧠 DeepSeek Reasoner (R1)</option>
                                 <option id="optAiOpenAiMini" value="openai:gpt-4o-mini">🤖 OpenAI (gpt-4o-mini)</option>
                                 <option id="optAiOpenAi4o" value="openai:gpt-4o">✨ OpenAI (gpt-4o)</option>
                                 <option id="optAiGemini" value="gemini:gemini-3.1-flash-lite">💎 Gemini AI</option>
-                                <option id="optAiCustom" value="custom">🔌 API Khác / Custom (OpenRouter, Groq, Ollama...)</option>
-                                <option id="optAiHeuristic" value="heuristic">⚡ Chỉ Heuristic (Không AI)</option>
+                                <option id="optAiCustom" value="custom">Custom · HTTPS</option>
                             </select>
                         </div>
                         <div class="advanced-field" {'hidden' if not search_endpoint else ''}>
-                            <label id="lblAiApiKey" for="aiApiKey">API Key tạm cho phiên (Lưu sessionStorage)</label>
+                            <label id="lblAiApiKey" for="aiApiKey">API key cho một thao tác</label>
                             <div style="display:flex; gap:6px; align-items:center;">
-                                <input type="password" id="aiApiKey" placeholder="Để trống để dùng key môi trường của provider đã chọn" maxlength="256" autocomplete="off" style="flex:1;" oninput="saveSessionAiSettings(); updateAdvancedBadge();">
+                                <input type="password" id="aiApiKey" placeholder="Không lưu khóa" maxlength="256" autocomplete="new-password" style="flex:1;" oninput="updateAdvancedBadge();">
                                 <button type="button" id="clearAiKeyBtn" class="btn-reset-options" style="padding:6px 9px; font-size:0.75rem;" title="Xoá API Key phiên" onclick="clearSessionAiKey()">✕</button>
                             </div>
+                            <label class="checkbox-filter"><input id="aiUseEnv" type="checkbox" autocomplete="off" onchange="toggleTrendingKey()"><span id="lblAiEnv">Dùng khóa môi trường</span></label>
                         </div>
                         <div id="aiCustomBaseField" class="advanced-field" style="display:none;" {'hidden' if not search_endpoint else ''}>
                             <label id="lblAiBaseUrl" for="aiBaseUrl">Base URL (OpenAI-compatible)</label>
-                            <input type="text" id="aiBaseUrl" placeholder="https://openrouter.ai/api/v1" maxlength="256" autocomplete="off" oninput="saveSessionAiSettings(); updateAdvancedBadge();">
+                            <input type="text" id="aiBaseUrl" placeholder="https://openrouter.ai/api/v1" maxlength="256" autocomplete="off" oninput="updateAdvancedBadge();">
                         </div>
                         <div id="aiCustomModelField" class="advanced-field" style="display:none;" {'hidden' if not search_endpoint else ''}>
                             <label id="lblAiCustomModel" for="aiCustomModel">Tên Model tuỳ chỉnh</label>
-                            <input type="text" id="aiCustomModel" placeholder="Ví dụ: qwen/qwen-2.5-72b-instruct" maxlength="100" autocomplete="off" oninput="saveSessionAiSettings(); updateAdvancedBadge();">
+                            <input type="text" id="aiCustomModel" placeholder="Ví dụ: qwen/qwen-2.5-72b-instruct" maxlength="100" autocomplete="off" oninput="updateAdvancedBadge();">
                         </div>
                         <div class="advanced-field" style="justify-content: flex-end; padding-bottom: 4px;" {'hidden' if not search_endpoint else ''}>
                             <label id="lblDeepContainer" class="checkbox-filter" style="margin: 0;">
@@ -3013,16 +3016,16 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 lblDeepText: "Phân tích sâu (chậm hơn)",
                 lblBatchAiText: "Dùng AI cho cả danh sách tìm kiếm (tốn token)",
                 lblAiProvider: "Provider AI (từng thẻ, Q&A và khi bật AI cả danh sách)",
-                optAiServer: "Mặc định server",
+                lblAiEnv: "Dùng khóa môi trường",
                 optAiDeepSeekChat: "🚀 DeepSeek AI (deepseek-chat)",
                 optAiDeepSeekReasoner: "🧠 DeepSeek Reasoner (R1)",
                 optAiOpenAiMini: "🤖 OpenAI (gpt-4o-mini)",
                 optAiOpenAi4o: "✨ OpenAI (gpt-4o)",
                 optAiGemini: "💎 Gemini AI",
-                optAiCustom: "🔌 API Khác / Custom (OpenRouter, Groq, Ollama...)",
+                optAiCustom: "Custom · HTTPS trong TRENDING_ALLOWED_BASES",
                 optAiHeuristic: "⚡ Chỉ Heuristic (Không AI)",
-                lblAiApiKey: "API Key tạm cho phiên (Lưu sessionStorage)",
-                aiApiKeyPlaceholder: "Để trống để dùng key môi trường của provider đã chọn",
+                lblAiApiKey: "API key cho một thao tác",
+                aiApiKeyPlaceholder: "Không lưu khóa",
                 lblAiBaseUrl: "Base URL (OpenAI-compatible)",
                 lblAiCustomModel: "Tên Model tuỳ chỉnh",
                 searchBtn: "🔍 Tìm kiếm",
@@ -3161,7 +3164,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 chatError: "❌ Lỗi khi hỏi đáp: ",
                 chatBtnText: "💬 Hỏi đáp",
                 btnDeepSeek: "🧠 Phân tích AI",
-                btnDeepSeekTitle: "Dùng provider/model đã chọn; Mặc định server theo cấu hình server. Chỉ Heuristic không gọi AI. Có thể phát sinh phí.",
+                btnDeepSeekTitle: "Chọn nhà cung cấp trong Tùy chọn rồi xác nhận trước khi gửi. Có thể phát sinh phí.",
                 btnDeepSeekLoading: "⏳ Đang phân tích AI...",
                 btnDeepSeekDone: "🧠 Phân tích lại (AI)",
                 tagAiDeepSeek: "🧠 DeepSeek AI",
@@ -3296,16 +3299,16 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 lblDeepText: "Deep analysis (slower)",
                 lblBatchAiText: "Batch AI on all search results (uses tokens)",
                 lblAiProvider: "AI provider (cards, Q&A and when batch AI is enabled)",
-                optAiServer: "Server Default",
+                lblAiEnv: "Use environment key",
                 optAiDeepSeekChat: "🚀 DeepSeek AI (deepseek-chat)",
                 optAiDeepSeekReasoner: "🧠 DeepSeek Reasoner (R1)",
                 optAiOpenAiMini: "🤖 OpenAI (gpt-4o-mini)",
                 optAiOpenAi4o: "✨ OpenAI (gpt-4o)",
                 optAiGemini: "💎 Gemini AI",
-                optAiCustom: "🔌 Custom API (OpenRouter, Groq, Ollama...)",
+                optAiCustom: "Custom · HTTPS in TRENDING_ALLOWED_BASES",
                 optAiHeuristic: "⚡ Heuristic Only (No AI)",
-                lblAiApiKey: "Session API Key (sessionStorage)",
-                aiApiKeyPlaceholder: "Uses the selected provider's environment key if blank",
+                lblAiApiKey: "API key for one action",
+                aiApiKeyPlaceholder: "Key is not saved",
                 lblAiBaseUrl: "Base URL (OpenAI-compatible)",
                 lblAiCustomModel: "Custom Model Name",
                 searchBtn: "🔍 Search",
@@ -3444,7 +3447,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 chatError: "❌ Q&A error: ",
                 chatBtnText: "💬 Q&A",
                 btnDeepSeek: "🧠 Analyze with AI",
-                btnDeepSeekTitle: "Use the selected provider/model; Server Default follows server settings. Heuristic Only does not call AI. Charges may apply.",
+                btnDeepSeekTitle: "Select a provider in Options and confirm before sending. Charges may apply.",
                 btnDeepSeekLoading: "⏳ Analyzing with AI...",
                 btnDeepSeekDone: "🧠 Re-analyze (AI)",
                 tagAiDeepSeek: "🧠 DeepSeek AI",
@@ -3805,7 +3808,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             setText('lblDeepText', t.lblDeepText);
             setText('lblBatchAiText', t.lblBatchAiText);
             setText('lblAiProvider', t.lblAiProvider);
-            setText('optAiServer', t.optAiServer);
+            setText('lblAiEnv', t.lblAiEnv);
             setText('optAiDeepSeekChat', t.optAiDeepSeekChat);
             setText('optAiDeepSeekReasoner', t.optAiDeepSeekReasoner);
             setText('optAiOpenAiMini', t.optAiOpenAiMini);
@@ -4348,8 +4351,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 if (dsBtn) {{
                     dsBtn.addEventListener('click', async () => {{
                         if (dsBtn.disabled) return;
-                        const aiOpts = getSelectedAiOptions();
-                        if (aiOpts.ai_provider === 'heuristic') return;
+                        const aiOpts = getSelectedAiOptions(raw.name);
+                        if (!aiOpts || aiOpts.ai_provider === 'heuristic') return;
                         const origHtml = dsBtn.innerHTML;
                         dsBtn.disabled = true;
                         dsBtn.textContent = t.btnDeepSeekLoading;
@@ -4436,6 +4439,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     const doAsk = async () => {{
                         const q = chatInput.value.trim();
                         if (!q) return;
+                        const aiOpts = getSelectedAiOptions('Q&A · ' + raw.name);
+                        if (!aiOpts) return;
                         chatInput.value = '';
                         const userMsg = document.createElement('div');
                         userMsg.style.cssText = 'color:var(--text-bright); font-weight:600; margin-top:4px;';
@@ -4449,7 +4454,6 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                         chatMessages.scrollTop = chatMessages.scrollHeight;
 
                         try {{
-                            const aiOpts = getSelectedAiOptions();
                             const repoHistory = (chatHistoryByRepo[raw.name] || []).slice(-6);
                             const res = await fetch('/api/chat', {{
                                 method: 'POST',
@@ -4458,7 +4462,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                             }});
                             const data = await res.json();
                             loadingMsg.remove();
-                            const answerText = data.answer || t.chatEmptyAns;
+                            const answerText = data.answer || data.error || t.chatEmptyAns;
                             if (!chatHistoryByRepo[raw.name]) chatHistoryByRepo[raw.name] = [];
                             chatHistoryByRepo[raw.name].push({{ role: 'user', content: q }});
                             if (data.answer) chatHistoryByRepo[raw.name].push({{ role: 'assistant', content: data.answer }});
@@ -4799,7 +4803,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             const batchAi = document.getElementById('batchAiSearch');
             if (batchAi && batchAi.checked) count++;
             const aiProv = document.getElementById('aiProvider');
-            if (aiProv && aiProv.value !== 'server') count++;
+            if (aiProv && aiProv.value !== 'heuristic') count++;
             const aiKey = document.getElementById('aiApiKey');
             if (aiKey && aiKey.value.trim() !== '') count++;
             const aiBase = document.getElementById('aiBaseUrl');
@@ -4836,7 +4840,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
         }}
 
         function onAiProviderChange() {{
-            const raw = document.getElementById('aiProvider')?.value || 'server';
+            const raw = document.getElementById('aiProvider')?.value || 'heuristic';
             const baseField = document.getElementById('aiCustomBaseField');
             const modelField = document.getElementById('aiCustomModelField');
             const showCustom = (raw === 'custom');
@@ -4845,30 +4849,27 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             document.querySelectorAll('.btn-deepseek').forEach(button => {{
                 button.disabled = raw === 'heuristic';
             }});
-            saveSessionAiSettings();
+            const env = document.getElementById('aiUseEnv');
+            env.checked = false;
+            env.disabled = showCustom || raw === 'heuristic';
+            const batch = document.getElementById('batchAiSearch');
+            batch.checked = false;
+            batch.disabled = raw === 'heuristic';
+            toggleTrendingKey();
         }}
 
-        function saveSessionAiSettings() {{
-            try {{
-                sessionStorage.setItem('gh_session_ai_provider', document.getElementById('aiProvider')?.value || 'server');
-                sessionStorage.setItem('gh_session_ai_key', document.getElementById('aiApiKey')?.value || '');
-                sessionStorage.setItem('gh_session_ai_base_url', document.getElementById('aiBaseUrl')?.value || '');
-                sessionStorage.setItem('gh_session_ai_model', document.getElementById('aiCustomModel')?.value || '');
-            }} catch (e) {{}}
+        function toggleTrendingKey() {{
+            clearSessionAiKey();
+            document.getElementById('aiApiKey').disabled = document.getElementById('aiUseEnv').checked || document.getElementById('aiProvider').value === 'heuristic';
         }}
 
-        function loadSessionAiSettings() {{
+        function resetTrendingAI() {{
+            if (!document.getElementById('aiProvider')) return;
             try {{
-                const prov = sessionStorage.getItem('gh_session_ai_provider');
-                const key = sessionStorage.getItem('gh_session_ai_key');
-                const base = sessionStorage.getItem('gh_session_ai_base_url');
-                const mod = sessionStorage.getItem('gh_session_ai_model');
-                if (prov && document.getElementById('aiProvider')) document.getElementById('aiProvider').value = prov;
-                if (key && document.getElementById('aiApiKey')) document.getElementById('aiApiKey').value = key;
-                if (base && document.getElementById('aiBaseUrl')) document.getElementById('aiBaseUrl').value = base;
-                if (mod && document.getElementById('aiCustomModel')) document.getElementById('aiCustomModel').value = mod;
-                onAiProviderChange();
+                for (const suffix of ['key','provider','base_url','model']) sessionStorage.removeItem('gh_session_ai_' + suffix);
             }} catch (e) {{}}
+            document.getElementById('aiProvider').value = 'heuristic';
+            onAiProviderChange();
         }}
 
         function clearSessionAiKey() {{
@@ -4921,8 +4922,11 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             downloadTextFile(`${{slug}}-analysis.md`, lines.join('\n'));
         }}
 
-        function getSelectedAiOptions() {{
-            const raw = document.getElementById('aiProvider')?.value || 'server';
+        function getSelectedAiOptions(action) {{
+            const raw = document.getElementById('aiProvider')?.value || 'heuristic';
+            if (raw === 'heuristic') return {{ai_provider:raw}};
+            const env = document.getElementById('aiUseEnv').checked;
+            const vi = currentLang === 'vi';
             const key = (document.getElementById('aiApiKey')?.value || '').trim();
             const customBase = (document.getElementById('aiBaseUrl')?.value || '').trim();
             const customMod = (document.getElementById('aiCustomModel')?.value || '').trim();
@@ -4936,13 +4940,27 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 if (raw === 'custom' && customMod) opts.ai_model = customMod;
             }}
             if (raw === 'custom' && customBase) opts.ai_base_url = customBase;
-            if (key) opts.ai_api_key = key;
+            const endpoint = ({{deepseek:'https://api.deepseek.com',openai:'https://api.openai.com/v1',gemini:'https://generativelanguage.googleapis.com'}})[opts.ai_provider] || opts.ai_base_url;
+            if ((!key && !env) || !endpoint || !opts.ai_model) {{
+                alert(vi ? 'Kiểm tra khóa, model và URL trong Tùy chọn.' : 'Check the key, model and URL in Options.');
+                return null;
+            }}
+            const source = env ? opts.ai_provider.toUpperCase() + '_API_KEY' : (vi ? 'Khóa nhập riêng' : 'Manual key');
+            if (!confirm([action, opts.ai_provider + ' · ' + opts.ai_model, endpoint, source,
+                vi ? 'Gửi dữ liệu cho AI? Có thể phát sinh phí.' : 'Send data to AI? Charges may apply.'].join('\\n'))) return null;
+            opts.ai_confirmed = true;
+            if (env) opts.ai_use_env = true;
+            else opts.ai_api_key = key;
+            clearSessionAiKey();
             return opts;
         }}
 
         async function searchProjects() {{
             if (!searchEndpoint) {{ filterCards(); return; }}
             if (searching || !document.getElementById('searchForm').reportValidity()) return;
+            const useBatchAi = Boolean(document.getElementById('batchAiSearch')?.checked);
+            const aiOptions = useBatchAi ? getSelectedAiOptions((currentLang === 'vi' ? 'Phân tích danh sách · tối đa ' : 'Batch analysis · up to ') + document.getElementById('resultLimit').value + ' repos') : {{}};
+            if (!aiOptions) return;
             searching = true;
             const button = document.getElementById('searchButton');
             const status = document.getElementById('searchStatus');
@@ -4955,7 +4973,6 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 status.style.display = 'inline-flex';
             }}
             try {{
-                const useBatchAi = Boolean(document.getElementById('batchAiSearch')?.checked);
                 const searchPayload = {{
                     source: document.getElementById('dataSource')?.value || 'github',
                     query: document.getElementById('searchInput').value.trim(),
@@ -4967,7 +4984,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     timeframe: document.getElementById('trendingPeriod').value,
                     deep: document.getElementById('deepResearch').checked,
                     batch_ai: useBatchAi,
-                    ...(useBatchAi ? getSelectedAiOptions() : {{}}),
+                    ...aiOptions,
                 }};
                 const response = await fetch(searchEndpoint, {{
                     method: 'POST', headers: {{'Content-Type': 'application/json'}},
@@ -6785,7 +6802,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
 
         // Final Startup Initialization (after all variables & functions are declared)
         setLanguage(currentLang);
-        loadSessionAiSettings();
+        resetTrendingAI();
+        window.addEventListener('pageshow', resetTrendingAI);
         updateAdvancedBadge();
         updateBookmarkBadge();
         loadServerBookmarks();

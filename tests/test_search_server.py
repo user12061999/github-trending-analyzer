@@ -1,4 +1,8 @@
 import json
+import os
+import threading
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -10,6 +14,49 @@ from src.html_dashboard import generate_html_dashboard
 
 
 class TestGitHubSearch(unittest.TestCase):
+    @patch.dict(os.environ, {'OPENAI_API_KEY': 'test-only', 'OPENAI_BASE_URL': 'https://unused.example',
+                             'TRENDING_ALLOWED_BASES': ''})
+    @patch('src.repo_chat.ask_repo', return_value={})
+    @patch('src.search_server.analyze_single_repo', return_value={})
+    @patch('src.search_server.search_and_analyze', return_value={})
+    def test_dashboard_requires_consent_on_all_trending_routes(self, search, analyze, chat):
+        from src.search_server import make_handler
+        with ThreadingHTTPServer(('127.0.0.1', 0), make_handler(use_ai=True, provider='openai')) as server:
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+
+            def post(route, **opts):
+                conn = HTTPConnection(*server.server_address, timeout=5)
+                try:
+                    conn.request('POST', '/api/' + route, json.dumps(dict(full_name='a/b', question='test', **opts)))
+                    response = conn.getresponse()
+                    self.assertNotIn(b'test-only', response.read())
+                    return response.status
+                finally:
+                    conn.close()
+
+            try:
+                for route in ['search', 'analyze-repo', 'chat']:
+                    opts = dict(batch_ai=True, ai_provider='openai')
+                    self.assertEqual(post(route, **opts, ai_use_env=True), 400)
+                    self.assertEqual(post(route, **opts, ai_confirmed=True), 400)
+                    self.assertEqual(post(route, **opts, ai_confirmed=True, ai_use_env=True), 200)
+                for mock in [search, analyze, chat]:
+                    mock.assert_called_once()
+                for mock in [search, analyze]:
+                    self.assertEqual(mock.call_args.args[0]['ai_base_url'], 'https://api.openai.com/v1')
+                self.assertEqual(chat.call_args.kwargs['openai_api_key'], 'test-only')
+                self.assertEqual(chat.call_args.kwargs['base_url'], 'https://api.openai.com/v1')
+                self.assertEqual(post('chat', ai_provider='server'), 200)
+                self.assertFalse(chat.call_args.kwargs['use_ai'])
+                self.assertEqual(post('search', ai_provider='openai', ai_use_env=True, ai_confirmed=True), 200)
+                self.assertEqual(search.call_args.args[0]['ai_provider'], 'heuristic')
+                self.assertEqual(post('chat', ai_provider='custom', ai_api_key='fake', ai_confirmed=True,
+                                      ai_model='example', ai_base_url='https://unknown.example'), 400)
+            finally:
+                server.shutdown()
+                worker.join()
+
     @patch('src.search_server.urllib.request.urlopen')
     def test_search_passes_query_and_count_and_maps_repos(self, request):
         response = {'total_count': 123, 'incomplete_results': True, 'items': [

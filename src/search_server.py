@@ -8,8 +8,10 @@ import urllib.parse
 import urllib.request
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from src.ai_activity import Activity
 from src.analyzer import AIProviderError, analyze_repository, resolve_ai_provider
 from src.html_dashboard import generate_html_dashboard
 from src.scraper import TrendingRepo, get_ssl_context, get_trending_repos
@@ -60,6 +62,7 @@ def search_github(query, limit=10, mode='all', language='', sort='best-match', s
         with urllib.request.urlopen(request, timeout=20, context=get_ssl_context()) as response:
             data = json.loads(response.read(4_000_000))
     except urllib.error.HTTPError as exc:
+        exc.close()
         if exc.code in (403, 429):
             raise RuntimeError('GitHub giới hạn lượt tìm kiếm hoặc từ chối truy cập. Thử lại sau; có thể cấu hình GITHUB_TOKEN ở server.') from None
         if exc.code == 422:
@@ -136,6 +139,70 @@ def _build_ai_kwargs(req_provider, req_api_key, req_base_url=None):
         else:
             kwargs['api_key'] = req_api_key
     return kwargs
+
+
+DASHBOARD_PROVIDERS = {
+    'deepseek': ('DEEPSEEK_API_KEY', 'https://api.deepseek.com', 'deepseek-chat'),
+    'openai': ('OPENAI_API_KEY', 'https://api.openai.com/v1', 'gpt-4o-mini'),
+    'gemini': ('GEMINI_API_KEY', 'https://generativelanguage.googleapis.com', 'gemini-3.1-flash-lite'),
+}
+
+
+def _dashboard_ai(payload, *, discovery=False):
+    # Web requests never inherit CLI defaults or environment base URLs.
+    if not isinstance(payload, dict):
+        raise ValueError('Dữ liệu dashboard không hợp lệ.')
+    _, provider, model, key, base = _resolve_request_ai_options(payload)
+    if not provider:
+        return None
+    if payload.get('ai_confirmed') is not True:
+        raise ValueError('Hãy xác nhận trước khi dùng AI.')
+    if provider == 'custom':
+        setting = 'DISCOVERY_ALLOWED_BASES' if discovery else 'TRENDING_ALLOWED_BASES'
+        allowed = {s.strip().rstrip('/') for s in os.getenv(setting, '').split(',') if s.strip()}
+        base = (base or '').rstrip('/')
+        if not re.fullmatch(r'https://[a-zA-Z0-9.-]+(?::\d+)?(?:/[\w./-]+)?', base) or base not in allowed:
+            raise ValueError(f'URL tùy chỉnh phải dùng HTTPS và có trong {setting}.')
+        if not model or payload.get('ai_use_env'):
+            raise ValueError('Custom cần model và khóa nhập riêng.')
+    else:
+        if base:
+            raise ValueError('Không thể đổi URL của nhà cung cấp này.')
+        env, base, default_model = DASHBOARD_PROVIDERS[provider]
+        model = model or default_model
+        if payload.get('ai_use_env') is True:
+            if key:
+                raise ValueError('Chỉ chọn một nguồn khóa AI.')
+            key = os.getenv(env, '').strip()
+    if not key:
+        raise ValueError('Chưa có khóa AI. Nhập khóa hoặc chọn tắt AI.')
+    return provider, key, model, base
+
+
+def _trending_request(payload, *, batch=False):
+    if not isinstance(payload, dict):
+        raise ValueError('Dữ liệu dashboard không hợp lệ.')
+    ai = None if batch and payload.get('batch_ai') is not True else _dashboard_ai(payload)
+    clean = {k: v for k, v in payload.items() if not k.startswith('ai_')}
+    if not ai:
+        return dict(clean, ai_provider='heuristic')
+    provider, key, model, base = ai
+    return dict(clean, ai_provider=provider, ai_api_key=key, ai_model=model, ai_base_url=base)
+
+
+def discover_projects(payload, use_ai=False, provider=None, model=None):
+    from src import discovery, discovery_workspace
+    if not isinstance(payload, dict):
+        raise ValueError('Dữ liệu Discovery không hợp lệ.')
+    action = payload.get('action', 'search')
+    if action in ('save', 'delete', 'list'):
+        return discovery_workspace.library(action, payload)
+    if action not in ('search', 'report'):
+        raise ValueError('Thao tác Discovery không hợp lệ.')
+    ai = _dashboard_ai(payload, discovery=True)
+    if action == 'report':
+        return discovery_workspace.report(payload, ai)
+    return discovery.discover(payload, ai)
 
 
 def search_and_analyze(payload, use_ai=False, model=None, watchlist=None, refresh_cache=False, provider=None, prefer_ai_cache=False):
@@ -239,7 +306,8 @@ def search_and_analyze(payload, use_ai=False, model=None, watchlist=None, refres
         return data
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(analyze, repos))
+        futures = [pool.submit(copy_context().run, analyze, repo) for repo in repos]
+        results = [future.result() for future in futures]
     return {'results': results, 'total_count': total, 'incomplete_results': incomplete,
             'mode': 'hn' if source == 'hn' else ('trending' if trending else 'search'),
             'timeframe': timeframe if (trending or source == 'hn') else 'search',
@@ -278,7 +346,7 @@ def analyze_single_repo(payload, default_model=None, watchlist=None, default_pro
         payload, default_use_ai=default_use_ai, default_provider=default_provider, default_model=default_model
     )
     if not req_use_ai:
-        raise ValueError('AI đang tắt. Chọn provider AI trong Tùy chọn hoặc bật AI trong cấu hình server.')
+        raise ValueError('AI đang tắt. Chọn provider AI trong Tùy chọn và xác nhận trước khi gửi.')
 
     resolved_provider, resolved_key, resolved_model = resolve_ai_provider(
         provider=req_provider,
@@ -399,6 +467,7 @@ def find_similar_repositories(payload: dict) -> dict:
 def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, provider=None):
     page = generate_html_dashboard([], timeframe='search', search_endpoint='/api/search', default_deep=deep).encode()
     slots = threading.BoundedSemaphore(2)
+    activity = Activity()
     watchlist = load_watchlist()
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -428,6 +497,8 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, prov
                 self.send(403, {'error': 'Truy cập local không hợp lệ.'})
             elif route == '/':
                 self.send(200, page, 'text/html; charset=utf-8')
+            elif route == '/api/ai-activity':
+                self.send(200, activity.snapshot())
             elif route == '/api/feedback':
                 from src.history_db import get_all_feedback
                 self.send(200, get_all_feedback())
@@ -454,6 +525,14 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, prov
                 self.send(404, {'error': 'Không tìm thấy.'})
 
         def do_POST(self):
+            action = {'/api/chat': 'Q&A', '/api/analyze-repo': 'Trending · repo',
+                      '/api/search': 'Trending · danh sách'}.get(self.path)
+            if action:
+                with activity.track(action):
+                    return self.handle_post()
+            return self.handle_post()
+
+        def handle_post(self):
             nonlocal watchlist
             if not self.allowed():
                 self.send(403, {'error': 'Chỉ nhận tìm kiếm từ dashboard local.'}); return
@@ -538,9 +617,7 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, prov
                     if not full_name or not question:
                         raise ValueError('Thiếu tên repo hoặc câu hỏi.')
                     from src.repo_chat import ask_repo
-                    req_use_ai, req_provider, req_model, req_api_key, req_base_url = _resolve_request_ai_options(
-                        payload, default_use_ai=use_ai, default_provider=provider, default_model=model
-                    )
+                    req_use_ai, req_provider, req_model, req_api_key, req_base_url = _resolve_request_ai_options(_trending_request(payload))
                     ai_kwargs = _build_ai_kwargs(req_provider, req_api_key, req_base_url)
                     ans = ask_repo(
                         full_name=full_name,
@@ -596,13 +673,7 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, prov
                     if not 0 < length <= 8192:
                         raise ValueError('Dữ liệu yêu cầu không hợp lệ.')
                     payload = json.loads(self.rfile.read(length))
-                    self.send(200, analyze_single_repo(
-                        payload,
-                        default_model=model,
-                        watchlist=watchlist,
-                        default_provider=provider,
-                        default_use_ai=use_ai,
-                    ))
+                    self.send(200, analyze_single_repo(_trending_request(payload), watchlist=watchlist))
                 except AIProviderError as exc:
                     status = exc.status_code if isinstance(exc.status_code, int) and 400 <= exc.status_code < 600 else 502
                     self.send(status, {'error': str(exc)})
@@ -614,16 +685,25 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, prov
                     self.send(502, {'error': 'Lỗi khi phân tích bằng AI. Kiểm tra kết nối rồi thử lại.'})
                 return
 
-            if self.path != '/api/search':
+            if self.path not in ('/api/search', '/api/discover'):
                 self.send(404, {'error': 'Không tìm thấy.'}); return
             if not slots.acquire(blocking=False):
                 self.send(429, {'error': 'Server đang phân tích. Hãy đợi lượt hiện tại hoàn thành.'}); return
             try:
                 length = int(self.headers.get('Content-Length', '0'))
-                if not 0 < length <= 4096:
+                discovery = self.path == '/api/discover'
+                if not 0 < length <= (320000 if discovery else 4096):
                     raise ValueError('Dữ liệu tìm kiếm quá lớn hoặc trống.')
                 payload = json.loads(self.rfile.read(length))
-                self.send(200, search_and_analyze(payload, use_ai, model, watchlist, refresh_cache, provider=provider, prefer_ai_cache=True))
+                if discovery:
+                    if length > 16384 and isinstance(payload, dict) and payload.get('action') not in ('save', 'report'):
+                        raise ValueError('Dữ liệu tìm kiếm quá lớn.')
+                    report = isinstance(payload, dict) and payload.get('action') == 'report'
+                    with activity.track('Discovery · báo cáo' if report else 'Discovery · tìm kiếm'):
+                        self.send(200, discover_projects(payload))
+                    return
+                self.send(200, search_and_analyze(_trending_request(payload, batch=True), watchlist=watchlist,
+                                                  refresh_cache=refresh_cache, prefer_ai_cache=True))
             except (ValueError, TypeError) as exc:
                 self.send(400, {'error': str(exc)})
             except RuntimeError as exc:

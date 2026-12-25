@@ -69,6 +69,8 @@ class TestResearch(unittest.TestCase):
         self.assertEqual(len(sources), 1)
         self.assertEqual(len(gaps), 2)
 
+    @patch('src.fetcher.fetch_repo_release', new=lambda *args, **kwargs: None)
+    @patch('src.fetcher.fetch_repo_community_pulse', new=lambda *args, **kwargs: None)
     @patch('src.analyzer.fetch_repo_readme', return_value=README)
     def test_pipeline_keeps_specific_sections_and_sources(self, fetch):
         analysis = analyze_repository(repo())
@@ -110,6 +112,8 @@ class TestResearch(unittest.TestCase):
         context = research_context(sources, budget=4000)
         self.assertIn('Only local storage is supported.', context)
 
+    @patch('src.fetcher.fetch_repo_release', new=lambda *args, **kwargs: None)
+    @patch('src.fetcher.fetch_repo_community_pulse', new=lambda *args, **kwargs: None)
     @patch('src.analyzer.fetch_repo_readme', return_value={
         'content': README,
         'source_url': 'https://raw.githubusercontent.com/team/tool/main/README.md',

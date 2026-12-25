@@ -1,0 +1,343 @@
+<style>
+body.discovering .container > header ~ *, body.discovering #discovery ~ *,
+body.discovering :is(#sourceBadge,#langBadge,#loadedCount,#mainSubtitle), #discovery [hidden] {display:none!important}
+#discoverNav, #discovery .drow {display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:14px 0}
+#discoverNav {border-bottom:1px solid var(--border);gap:18px}
+#discoverNav #dAuditButton {margin-left:auto;color:var(--accent-blue)}
+#dAudit {text-align:left;font-size:14px;line-height:1.6;overflow-wrap:anywhere;background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:14px}
+#dAuditRows {max-height:240px;overflow:auto}
+#dAuditRows div {padding:6px 0;border-top:1px solid var(--border)}
+#dAuditRefresh {background:transparent;color:var(--accent-blue);border:0;cursor:pointer;padding:8px}
+#discoverNav button {font:inherit;font-weight:600;color:var(--text-muted);background:none;border:none;padding:8px 0;cursor:pointer}
+#discoverNav button[aria-pressed=true] {color:var(--accent-blue);box-shadow:0 2px var(--accent-blue)}
+#discovery {font-size:14px;text-align:left;overflow-wrap:anywhere;min-width:0}
+#discovery h2 {color:var(--text-bright);font-size:1.3rem;font-weight:650;margin-top:20px}
+#discovery :is(button,select,textarea) {font:inherit;color:var(--text-bright);background:var(--bg-card);padding:8px 12px;border-radius:8px;border:1px solid var(--border);max-width:100%;cursor:pointer}
+#discovery textarea {background:var(--bg-main);width:100%;resize:vertical;cursor:text;display:block;margin:10px 0;padding:14px;line-height:1.55}
+#discovery :is(button,select,textarea):is(:hover,:focus-visible), #discovery button[aria-pressed=true] {border-color:var(--accent-blue);color:var(--accent-blue)}
+#discovery button:disabled {opacity:.6;cursor:wait}
+#discovery #dRun {color:#fff;background:#1f6feb;border-color:#388bfd;font-weight:600;padding:10px 20px;margin-left:auto}
+#discovery summary {cursor:pointer;color:var(--accent-blue);padding:5px 0}
+#discovery :is(small,.dmuted) {color:#a4b2c3;font-size:13px}
+#discovery .dcard, #dSummary:not(:empty) {background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:18px;margin:12px 0}
+#discovery .dcard :is(p,details) {margin:8px 0}
+#discovery .dcard a {font-size:17px;font-weight:600;color:var(--accent-blue);text-decoration:none}
+#discovery a:hover {text-decoration:underline}
+#discovery .dscore {color:#7ee2ae;font-weight:600;margin-left:auto}
+#discovery .dcard .drow {margin:0 0 8px}
+#discovery .dcard .drow:last-child {margin:12px 0 0}
+#discovery .dcard button {padding:4px 10px;font-size:13px}
+#discovery .dwarn {color:#f3bd68}
+#discovery #dAI input:not([type=checkbox]) {background:var(--bg-card);color:var(--text-bright);padding:8px;border:1px solid var(--border);border-radius:8px;max-width:100%}
+#discovery input[type=checkbox] {accent-color:var(--accent-blue)}
+#dStatus {color:#9dccff}
+#dList.compare {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:12px}
+</style>
+<nav id="discoverNav" aria-label="Chế độ tìm kiếm">
+  <button type="button" id="dHome" aria-pressed="true">Trending &amp; tìm kiếm</button>
+  <button type="button" id="dOpen" aria-pressed="false">✦ AI Discovery · Tìm theo nhu cầu</button>
+  <button type="button" id="dAuditButton" aria-controls="dAudit" aria-expanded="false">Nhật ký AI</button>
+</nav>
+<section id="dAudit" hidden>
+  <strong id="dAuditTotal" role="status"></strong><button type="button" id="dAuditRefresh">Làm mới</button>
+  <p>100 lượt gọi mô hình gần nhất của dashboard từ khi khởi động server. Chỉ lưu trong bộ nhớ. Không gồm tìm kiếm nguồn, Ollama embedding hay OpenCode.</p>
+  <div id="dAuditRows"></div>
+</section>
+<section id="discovery" hidden>
+  <form id="dForm">
+    <h2><label for="dQuery">Bạn đang muốn giải quyết việc gì?</label></h2>
+    <textarea id="dQuery" rows="3" maxlength="1200" minlength="3" required placeholder="Mô tả công việc, công nghệ đang dùng và điều bạn muốn cải thiện…"></textarea>
+    <div class="drow"><small>Thử với</small><button type="button" data-example="Tôi làm playable ads bằng Unity và Luna Playworks. Tìm kiến thức và công cụ hỗ trợ quá trình tạo playable ads.">Unity + Luna</button>
+      <button type="button" data-example="Tối ưu dung lượng texture và asset khi export playable ads bằng Unity và Luna">Tối ưu dung lượng</button>
+      <button type="button" data-example="Tìm công cụ tự động hóa kiểm thử giao diện web với Playwright và Python">Kiểm thử web</button></div>
+    <details><summary>Hồ sơ công việc · lưu trên trình duyệt</summary>
+      <textarea aria-label="Hồ sơ công việc" rows="2" maxlength="600" id="dProfile" placeholder="Ví dụ: Unity, C#, Luna Playworks, playable ads, tối ưu dung lượng và kiểm thử"></textarea>
+      <button type="button" id="dSaveProfile">Lưu hồ sơ</button> <button type="button" id="dClearProfile">Xóa hồ sơ</button>
+    </details>
+    <div class="drow" id="dSources">
+      <strong>Nguồn</strong>
+      <label><input type="checkbox" value="github" checked> GitHub</label>
+      <label><input type="checkbox" value="docs" checked> Playworks Docs</label>
+      <label><input type="checkbox" value="issues" checked> GitHub Issues</label>
+      <label><input type="checkbox" value="stackoverflow" checked> Stack Overflow</label>
+      <label><input type="checkbox" value="articles" checked> Hacker News</label>
+      <label><input type="checkbox" value="tavily"> Tavily · cần API key</label>
+      <details><summary>Web · cần Brave API</summary>
+        <div class="drow"><label><input type="checkbox" value="web"> Web và blog</label>
+        <label><input type="checkbox" value="youtube"> YouTube</label>
+        <label><input type="checkbox" value="reddit"> Reddit</label>
+        <label><input type="checkbox" value="discussions"> Unity Discussions</label>
+        <label><input type="checkbox" value="packages"> OpenUPM</label></div>
+      </details>
+    </div>
+    <details id="dAI"><summary id="dModel">Cấu hình Discovery · AI tắt · 0 lượt gọi AI</summary>
+      <div class="drow">
+        <select id="dProvider" aria-label="Nhà cung cấp AI Discovery" autocomplete="off">
+          <option value="heuristic">Tắt AI · Dùng từ khóa</option>
+          <option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option>
+          <option value="gemini">Gemini</option><option value="custom">Custom · URL được phép</option>
+        </select>
+        <input hidden id="dModelName" maxlength="100" placeholder="Model" aria-label="Model Discovery" autocomplete="off">
+        <input hidden id="dBase" maxlength="256" placeholder="https://…/v1" aria-label="Base URL Discovery" autocomplete="off">
+        <input hidden id="dKey" type="password" maxlength="256" placeholder="API key · không lưu" aria-label="API key Discovery" autocomplete="new-password">
+        <label hidden id="dEnvLabel"><input type="checkbox" id="dEnv" autocomplete="off"> Dùng khóa môi trường <span id="dEnvName"></span></label>
+      </div>
+      <small>Discovery dùng cấu hình riêng. Xác nhận trước mỗi lần tìm hoặc tạo báo cáo có dùng AI. Custom cần URL trong DISCOVERY_ALLOWED_BASES và khóa nhập riêng.</small>
+    </details>
+    <div class="drow">
+      <select id="dMode" aria-label="Mức nghiên cứu"><option value="quick">Nhanh · 30 ứng viên</option><option selected value="deep">Chuyên sâu · 100 ứng viên</option><option value="full">Toàn diện · 300 ứng viên</option></select>
+      <label><input id="dUse" type="checkbox" checked> Dùng hồ sơ</label>
+      <button id="dRun" type="submit">Tìm giải pháp →</button>
+    </div>
+    <small>Từ khóa được gửi tới nguồn đã chọn. Khi bật AI, mô tả, hồ sơ đang dùng và trích đoạn cũng được gửi tới nhà cung cấp. Tránh nhập dữ liệu riêng tư.</small>
+  </form>
+  <div class="drow"><button id="dFollow">＋ Theo dõi truy vấn</button><button id="dUpdates">Đang theo dõi</button><button id="dTrending">Trending theo hồ sơ</button><button id="dHistory">Lịch sử</button><button id="dSaved">Đã lưu</button></div>
+  <div id="dStatus" role="status" aria-live="polite"></div>
+  <details id="dNotebook"><summary>Thư viện báo cáo · lưu trên máy chủ cục bộ</summary>
+    <div class="drow"><input id="dLookup" type="search" maxlength="300" aria-label="Tìm báo cáo" placeholder="Từ khóa báo cáo"><button id="dFind">Tìm báo cáo</button></div>
+    <div id="dNotes"></div>
+    <div id="dEditor" hidden>
+      <textarea id="dTitle" rows="2" maxlength="1200" aria-label="Tiêu đề báo cáo"></textarea>
+      <textarea id="dBody" rows="14" maxlength="64000" aria-label="Nội dung Markdown"></textarea>
+      <div class="drow"><button id="dStore">Lưu báo cáo</button><button id="dDelete">Xóa báo cáo</button></div>
+    </div>
+  </details>
+  <div id="dSummary"></div>
+  <div class="drow" id="dFilters" hidden>
+    <select id="dType" aria-label="Loại kết quả"><option value="">Mọi loại</option><option value="tools">Công cụ và mã mẫu</option><option value="knowledge">Kiến thức và thảo luận</option></select>
+    <select id="dGroup" aria-label="Nhóm công việc"></select>
+    <button id="dCompare">So sánh (0)</button><small id="dCount"></small>
+    <button id="dReport">Tạo báo cáo</button><small>Dùng nguồn đã chọn để so sánh hoặc 12 kết quả đầu đang hiển thị. Khi bật AI, gửi thêm một yêu cầu có thể tính phí.</small>
+  </div>
+  <div id="dList"></div>
+</section>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const $ = id => document.getElementById(id), esc = escapeText;
+  const labels = {github:'GitHub',docs:'Unity Playworks',articles:'Hacker News',issues:'GitHub Issues',stackoverflow:'Stack Overflow',web:'Web',trending:'Trending',reddit:'Reddit',youtube:'YouTube',discussions:'Unity Discussions',packages:'OpenUPM'};
+  const status = text => $('dStatus').textContent = text;
+  async function refreshActivity(){
+    $('dAuditRefresh').disabled=true;
+    $('dAuditRows').replaceChildren();
+    $('dAuditTotal').textContent='Đang tải nhật ký…';
+    try {
+      const response=await fetch('/api/ai-activity',{cache:'no-store'});
+      if(!response.ok)throw Error();
+      const {total,events}=await response.json();
+      $('dAuditTotal').textContent=`${total} lượt gọi AI · ${new Date().toLocaleTimeString('vi-VN')}`;
+      const states={pending:'Đang gửi',received:'Đã nhận JSON',error:'Lỗi'};
+      for(const event of events){
+        const row=document.createElement('div');
+        row.textContent=[new Date(event.time).toLocaleString('vi-VN'),event.action,event.provider,event.host,states[event.status]].join(' · ');
+        $('dAuditRows').append(row);
+      }
+    }catch{$('dAuditTotal').textContent='Không tải được nhật ký AI.'}
+    finally{$('dAuditRefresh').disabled=false}
+  }
+  $('dAuditRefresh').onclick=refreshActivity;
+  $('dAuditButton').onclick=()=>{
+    $('dAudit').hidden=!$('dAudit').hidden;
+    $('dAuditButton').setAttribute('aria-expanded',String(!$('dAudit').hidden));
+    if(!$('dAudit').hidden)refreshActivity();
+  };
+  labels.tavily='Tavily';
+  async function request(payload) {
+    const response=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const data=await response.json();if(!response.ok)throw Error(data.error);
+    return data;
+  }
+  const sourceBoxes = [...$('dSources').querySelectorAll('input')];
+  function show(open) {
+    document.body.classList.toggle('discovering',open);
+    $('discovery').hidden = !open;
+    $('dOpen').setAttribute('aria-pressed',open); $('dHome').setAttribute('aria-pressed',!open);
+    if(!open)resetAI('heuristic');
+    if (open) {resetTrendingAI();$('dQuery').focus()}
+  }
+  $('dHome').onclick = () => show(false); $('dOpen').onclick = () => show(true);
+  const defaults={deepseek:['deepseek-chat','https://api.deepseek.com'],openai:['gpt-4o-mini','https://api.openai.com/v1'],gemini:['gemini-3.1-flash-lite','https://generativelanguage.googleapis.com']};
+  function updateAI(){
+    const p=$('dProvider').value, off=p==='heuristic';
+    $('dModelName').hidden=off;$('dBase').hidden=p!=='custom';
+    $('dEnvLabel').hidden=!defaults[p];$('dEnvName').textContent=p.toUpperCase()+'_API_KEY';
+    $('dKey').hidden=off||$('dEnv').checked;
+    $('dModel').textContent=off?'Cấu hình Discovery · AI tắt · 0 lượt gọi AI':
+      `AI Discovery · ${p} · ${$('dModelName').value} · ${$('dBase').value} · tối đa 2 lượt/tìm, 1 lượt/báo cáo`;
+  }
+  function resetAI(p){
+    $('dProvider').value=p;$('dEnv').checked=false;$('dKey').value='';
+    [$('dModelName').value,$('dBase').value]=defaults[p]||['',''];updateAI();
+  }
+  resetAI('heuristic');window.addEventListener('pageshow',()=>resetAI('heuristic'));
+  $('dProvider').onchange=()=>resetAI($('dProvider').value);
+  $('dEnv').onchange=()=>{$('dKey').value='';updateAI()};
+  $('dModelName').oninput=$('dBase').oninput=updateAI;
+  function discoveryAI(limit){
+    const p=$('dProvider').value;
+    if(p==='heuristic')return {ai_provider:p};
+    const model=$('dModelName').value.trim(),base=defaults[p]?.[1]||$('dBase').value.trim();
+    const env=$('dEnv').checked,key=$('dKey').value.trim();
+    if(!base||!model||(!env&&!key))throw Error('Hãy nhập đủ model, URL và khóa hoặc chọn tắt AI.');
+    const source=env?$('dEnvName').textContent:'khóa nhập riêng';
+    if(!confirm(`Gửi dữ liệu tới ${p} · ${model}\n${base}\nDùng ${source} · tối đa ${limit} lượt AI, có thể tính phí. Tiếp tục?`))throw Error('Đã hủy. Chưa gửi yêu cầu.');
+    $('dKey').value='';
+    return {ai_provider:p,ai_model:model,ai_confirmed:true,...(env?{ai_use_env:true}:{ai_api_key:key}),...(p==='custom'?{ai_base_url:base}:{})};
+  }
+  function load(key, fallback=[]) {
+    try {return JSON.parse(localStorage.getItem('discovery.'+key)) ?? fallback} catch {return fallback}
+  }
+  function save(key,value) {
+    try {localStorage.setItem('discovery.'+key,JSON.stringify(value)); return true}
+    catch {status('Trình duyệt không lưu được dữ liệu. Hãy kiểm tra dung lượng lưu trữ.'); return false}
+  }
+  $('dProfile').value = load('profile','');
+  $('dSaveProfile').onclick = () => {if(save('profile',$('dProfile').value.trim())) status('Đã lưu hồ sơ trên trình duyệt này.')};
+  $('dClearProfile').onclick = () => {if(save('profile','')) {$('dProfile').value='';status('Đã xóa hồ sơ.')}};
+  document.querySelectorAll('[data-example]').forEach(b=>b.onclick=()=>{$('dQuery').value=b.dataset.example;$('dQuery').focus()});
+  const settings = () => ({query:$('dQuery').value.trim(), mode:$('dMode').value, sources:sourceBoxes.filter(b=>b.checked).map(b=>b.value),use:$('dUse').checked});
+  let rows=[], selected=new Set(), comparing=false, savedView=false;
+  let visible=[], reportId=null, goal='';
+  function edit(note) {
+    reportId=note.id ?? null;
+    $('dTitle').value=note.title; $('dBody').value=note.body;
+    $('dDelete').hidden=!reportId; $('dEditor').hidden=false; $('dNotebook').open=true;
+    $('dNotebook').scrollIntoView({block:'nearest'});
+  }
+  const replaceDraft=()=>!$('dEditor').hidden && !confirm('Thay nội dung đang mở? Thay đổi chưa lưu sẽ bị mất.');
+  async function findNotes() {
+    const data=await request({action:'list',query:$('dLookup').value});
+    $('dNotes').textContent=`${data.items.length}/${data.total} báo cáo · ${data.engine} ${data.warning}`;
+    data.items.forEach(note=>{
+      const row=document.createElement('div'), button=document.createElement('button');
+      row.className='drow';button.textContent=note.title;
+      button.onclick=()=>{if(!replaceDraft())edit(note)};
+      row.append(button,note.updated);$('dNotes').append(row);
+    });
+  }
+  const actions={
+    dFind:findNotes,
+    async dReport(){
+      const query=goal||$('dQuery').value.trim();
+      const chosen=selected.size?rows.filter(r=>selected.has(r.url)):visible.slice(0,12);
+      if(!query||!chosen.length)return status('Nhập mục tiêu và chọn nguồn để tạo báo cáo.');
+      if(replaceDraft())return;
+      status('Đang tổng hợp báo cáo…');
+      const data=await request({action:'report',query,rows:chosen,...discoveryAI(1)});
+      edit({title:query,body:data.body});status(data.warning||`Đã tạo bản nháp · ${data.engine}`);
+    },
+    async dStore(){
+      const data=await request({action:'save',id:reportId,title:$('dTitle').value,body:$('dBody').value});
+      reportId=data.id;$('dDelete').hidden=false;status('Đã lưu báo cáo.');await findNotes();
+    },
+    async dDelete(){
+      if(!reportId||!confirm('Xóa báo cáo này khỏi thư viện?'))return;
+      await request({action:'delete',id:reportId});reportId=null;$('dEditor').hidden=true;
+      status('Đã xóa báo cáo.');await findNotes();
+    }
+  };
+  for(const [id,run] of Object.entries(actions)) $(id).onclick=async()=>{
+    const buttons=Object.keys(actions).map($); buttons.forEach(b=>b.disabled=true);
+    try{await run()}catch(err){status(err.message)}finally{buttons.forEach(b=>b.disabled=false)}
+  };
+  const isTool = r => ['github','trending','packages'].includes(r.source);
+  function render() {
+    const type=$('dType').value, group=$('dGroup').value;
+    const saved=new Set(load('saved').map(r=>r.url));
+    const list=rows.filter(r=>comparing ? selected.has(r.url) : (!group || r.group===group) && (!type || isTool(r)===(type==='tools')));
+    visible=list;
+    $('dList').classList.toggle('compare',comparing);
+    $('dCompare').textContent=comparing?'Xem tất cả':`So sánh (${selected.size})`;
+    $('dCount').textContent=`${list.length} / ${rows.length} kết quả`;
+    $('dList').innerHTML=list.map(r=>`<article class="dcard" data-index="${rows.indexOf(r)}">
+      <div class="drow"><small>${esc(labels[r.source]||r.source)} · ${esc(r.group)} ${r.updated?' · '+esc(r.updated):''} ${r.stars!=null?' · ★ '+esc(r.stars):''}</small>
+        <span class="dscore">${r.fresh?'Mới · ':''}${r.score!=null?esc(r.score)+'/100 phù hợp':''}</span></div>
+      <a href="${/^https?:\/\//i.test(r.url)?esc(r.url):'#'}" target="_blank" rel="noopener noreferrer">${esc(r.title)} ↗</a>
+      ${r.note?`<p><strong>AI · </strong>${esc(r.note)}</p>`:''}
+      <p>${esc(r.excerpt||'Mở nguồn để đọc chi tiết.')}</p>
+      ${r.next_step?`<p><strong>Gợi ý thử · </strong>${esc(r.next_step)}</p>`:''}
+      <small>${esc(r.compatibility)} · ${esc(r.evidence||'Thông tin từ kết quả tìm kiếm')}</small>
+      ${r.readme?`<details><summary>Trích README</summary>${esc(r.readme)}</details>`:''}
+      <details><summary>Vì sao có kết quả này?</summary>Từ khóa: ${esc(r.matched.join(', ')||r.via)}
+      ${r.points?`<br>Nhu cầu / Công nghệ / Ứng dụng / Bằng chứng / Cập nhật / Phổ biến: ${esc(r.points.join(' + '))} (tối đa 35 / 25 / 15 / 10 / 10 / 5). Điểm ước tính, chưa kiểm chứng tương thích.`:''}</details>
+      <div class="drow"><button data-action="save">${saved.has(r.url)?'Bỏ lưu':'Lưu'}</button>
+      <button data-action="similar">Tìm liên quan</button>
+      <label><input type="checkbox" data-action="compare" ${selected.has(r.url)?'checked':''}> So sánh</label></div></article>`).join('') || '<p>Chưa có kết quả. Thử đổi bộ lọc hoặc nguồn tìm kiếm.</p>';
+  }
+  function display(items, summary, library=false, query='') {
+    goal=query;
+    savedView=library; rows=items; selected.clear(); comparing=false;
+    $('dSummary').innerHTML=summary; $('dFilters').hidden=!rows.length;
+    $('dGroup').replaceChildren(new Option('Mọi nhóm công việc',''),...[...new Set(rows.map(r=>r.group))].map(g=>new Option(g,g)));
+    $('dType').value=''; render();
+  }
+  $('dType').onchange=$('dGroup').onchange=render;
+  $('dCompare').onclick=()=>{if(!comparing && selected.size<2) return status('Chọn từ 2 đến 3 kết quả để so sánh.'); comparing=!comparing;status('');render()};
+  $('dList').onclick=e=>{
+    const action=e.target.dataset.action; if(!action)return;
+    const row=rows[e.target.closest('article').dataset.index];
+    if(action==='compare') {
+      if(selected.has(row.url))selected.delete(row.url);
+      else if(selected.size<3)selected.add(row.url); else status('Chỉ so sánh tối đa 3 kết quả.');
+      if(selected.size<2)comparing=false;
+    } else if(action==='save') {
+      const saved=load('saved'), next=saved.filter(r=>r.url!==row.url);
+      if(next.length===saved.length)next.unshift(row);
+      if(save('saved',next) && savedView) return display(next,'<b>Đã lưu trên trình duyệt</b>',true);
+    } else { $('dQuery').value=`Tìm công cụ và tài liệu tương tự ${row.title} ${row.matched.slice(0,4).join(' ')}`; $('dQuery').focus();return }
+    render();
+  };
+  $('dSaved').onclick=()=>{status('');display(load('saved'),'<b>Đã lưu trên trình duyệt</b>',true)};
+  $('dTrending').onclick=()=>{
+    const terms=[...new Set($('dProfile').value.toLowerCase().match(/[\p{L}\d#+.-]{3,}/gu)||[])];
+    if(!terms.length)return status('Nhập công nghệ trong Hồ sơ công việc trước.');
+    const items=reposData.filter(r=>['daily','weekly','monthly'].includes(r.timeframe)).map(r=>{
+      const text=[r.name,r.description,r.language,...(r.topics||[])].join(' ').toLowerCase();
+      return {title:r.name,url:r.url,excerpt:r.description,source:'trending',stars:r.stars_total,group:'Trending',compatibility:'Chưa xác minh',matched:terms.filter(t=>text.includes(t))};
+    }).filter(r=>r.matched.length).sort((a,b)=>b.matched.length-a.matched.length);
+    status('');display(items,'<b>Trending theo hồ sơ</b> · Lọc trên danh sách Trending đã tải.');
+  };
+  const same=(a,b)=>a.query===b.query && a.mode===b.mode && a.use===b.use && a.sources.join()===b.sources.join();
+  $('dFollow').onclick=()=>{
+    const cfg=settings(); if(cfg.query.length<3||!cfg.sources.length)return status('Nhập mô tả và chọn nguồn để theo dõi.');
+    const items=load('follow'); if(items.some(x=>same(x,cfg)))return status('Bạn đã theo dõi truy vấn này.');
+    const previous=load('history').find(x=>same(x,cfg));
+    if(save('follow',[{...cfg,seen:previous?.seen||[]},...items]))status('Đã theo dõi. Chạy lại để xem kết quả mới.');
+  };
+  function library(key){
+    const list=load(key);status('');$('dFilters').hidden=true;$('dList').replaceChildren();
+    $('dSummary').innerHTML=`<strong>${key==='follow'?'Theo dõi · cập nhật khi tìm lại':'Lịch sử 20 truy vấn gần đây'}</strong>`;
+    if(!list.length)$('dSummary').append(' · Chưa có truy vấn.');
+    list.forEach((x,i)=>{
+      const row=document.createElement('div');row.className='drow';
+      const use=document.createElement('button'),remove=document.createElement('button');
+      use.textContent=x.query;remove.textContent='Xóa';
+      use.onclick=()=>{$('dQuery').value=x.query;$('dMode').value=x.mode;$('dUse').checked=x.use;sourceBoxes.forEach(b=>b.checked=x.sources.includes(b.value));$('dQuery').focus();status('Đã khôi phục truy vấn. Bấm Tìm giải pháp để cập nhật.')};
+      remove.onclick=()=>{list.splice(i,1);if(save(key,list))library(key)};
+      row.append(use,remove);$('dSummary').append(row);
+    });
+  }
+  $('dHistory').onclick=()=>library('history');$('dUpdates').onclick=()=>library('follow');
+  $('dForm').onsubmit=async e=>{
+    e.preventDefault();const cfg=settings();
+    if(!cfg.sources.length)return status('Chọn ít nhất một nguồn.');
+    if($('dRun').disabled)return;
+    $('dRun').disabled=true;status('Đang tìm theo mô tả, đối chiếu nguồn và xếp hạng…');
+    try {
+      const data=await request({...cfg,profile:cfg.use?$('dProfile').value:'',...discoveryAI(2)});
+      const follow=load('follow'),tracked=follow.find(x=>same(x,cfg)),seen=data.results.map(r=>r.url);
+      status('');
+      if(tracked){
+        data.results.forEach(r=>r.fresh=tracked.seen.length>0&&!tracked.seen.includes(r.url));
+        tracked.seen=[...new Set([...seen,...tracked.seen])].slice(0,300);save('follow',follow);
+      }
+      save('history',[{...cfg,seen},...load('history').filter(x=>!same(x,cfg))].slice(0,20));
+      display(data.results,`<b>${esc(cfg.query)}</b><p>${data.candidates} ứng viên · ${data.results.length} kết quả · ${data.planned?'AI lập truy vấn':'Từ khóa cục bộ'}${data.model?' · '+esc(data.model):''}</p>
+        ${data.warnings.map(w=>`<p class="dwarn">${esc(w)}</p>`).join('')}
+        <details><summary>Nguồn và truy vấn</summary>${Object.entries(data.counts).map(([key,n])=>`${esc(labels[key])}: ${n}`).join(' · ')}<br>${data.queries.map(esc).join(' · ')}</details>
+        ${data.gaps.length?`<details open><summary>Việc cần kiểm tra thêm</summary>${data.gaps.map(g=>`<p>• ${esc(g)}</p>`).join('')}</details>`:''}`,false,cfg.query);
+      $('dSummary').scrollIntoView({block:'nearest'});
+    }catch(err){status('Chưa hoàn thành tìm kiếm: '+err.message)}finally{$('dRun').disabled=false}
+  };
+  if(location.hash==='#discovery')show(true);
+});
+</script>
