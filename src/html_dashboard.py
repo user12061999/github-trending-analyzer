@@ -22,7 +22,11 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
 
     endpoint_json = json.dumps(search_endpoint).replace("<", "\\u003c")
     search_help = "Để trống từ khóa: lấy GitHub Trending, xếp theo stars mới giảm dần. Có từ khóa: tìm bằng GitHub Search. Tối đa 30 project mỗi lượt." if search_endpoint else f"Tìm trong {len(analyses)} project đã tải. Mở tìm kiếm GitHub bằng ./trending --serve."
-    discovery = Path(__file__).with_name('discovery.html').read_text(encoding='utf-8') if search_endpoint else ''
+    discovery = ''
+    if search_endpoint:
+        scripts = '\n'.join(Path(__file__).with_name(name).read_text(encoding='utf-8')
+                            for name in ('discovery_tracking.js', 'discovery_projects.js'))
+        discovery = f'<script>{scripts}</script>' + Path(__file__).with_name('discovery.html').read_text(encoding='utf-8')
     html = rf"""<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -508,10 +512,12 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
 
         .cards-grid {{
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr));
             gap: 20px;
         }}
         .repo-card {{
+            min-width: 0;
+            overflow-wrap: anywhere;
             background: var(--bg-card);
             border: 1px solid var(--border);
             border-radius: var(--radius);
@@ -528,6 +534,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
         }}
         .card-header {{
             display: flex;
+            flex-wrap: wrap;
             justify-content: space-between;
             align-items: flex-start;
             margin-bottom: 10px;
@@ -580,6 +587,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
 
         .feedback-bar {{
             display: flex;
+            flex-wrap: wrap;
             justify-content: space-between;
             align-items: center;
             background: rgba(13, 17, 23, 0.7);
@@ -590,9 +598,13 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             gap: 8px;
         }}
         .rating-buttons {{
-            display: flex;
-            gap: 6px;
+            display: contents;
         }}
+        .feedback-bar :is(button,select) {{ min-height: 30px; font-size: 0.8rem; }}
+        .feedback-bar .btn-bookmark {{ order: -3; }}
+        .feedback-bar .btn-compare {{ order: -2; }}
+        .feedback-bar .status-select {{ order: -1; }}
+        .repo-card :is(.chat-input, .bm-tags-input) {{ min-width: 0; max-width: 100%; }}
         .btn-rate {{
             background: transparent;
             border: 1px solid var(--border);
@@ -831,6 +843,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             flex: 1;
         }}
         .card-footer {{
+            flex-wrap: wrap;
+            gap: 10px;
             border-top: 1px solid var(--border);
             padding-top: 14px;
             margin-top: 14px;
@@ -1420,6 +1434,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
         /* 1-Click IDE Launch Menu */
         .footer-actions {{
             display: flex;
+            flex-wrap: wrap;
             align-items: center;
             gap: 8px;
         }}
@@ -2582,15 +2597,15 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 <div class="search-bar-primary">
                     <div class="search-scope-wrapper" {'hidden' if not search_endpoint else ''}>
                         <select id="searchScope" class="search-scope-select" aria-label="Phạm vi tìm kiếm">
-                            <option id="optScopeTopic" value="topic">🏷️ Chủ đề / Tag (GitHub Topics)</option>
                             <option id="optScopeName" value="name">📦 Tên project</option>
                             <option id="optScopeContent" value="content">📄 Từ khóa bên trong project (README)</option>
+                            <option id="optScopeTopic" value="topic">🏷️ Chủ đề / Tag (GitHub Topics)</option>
                         </select>
                     </div>
                     <div class="search-input-wrapper">
                         <span class="search-icon">🔍</span>
                         <label id="lblSearchInput" for="searchInput" style="display:none;">Từ khóa</label>
-                        <input type="search" id="searchInput" placeholder="Ví dụ: agent, voice, Unity" autocomplete="off" aria-describedby="searchHelp">
+                        <input type="search" id="searchInput" placeholder="Ví dụ: agent, voice, Unity" autocomplete="off" aria-describedby="searchHelp" {'maxlength="256"' if search_endpoint else ''}>
                         <button type="button" id="clearSearchInputBtn" class="clear-input-btn" title="Xóa từ khóa" style="display:none;" onclick="clearSearchInput()">✕</button>
                     </div>
                     <button id="searchButton" type="submit" class="search-button">🔍 Tìm kiếm</button>
@@ -2693,7 +2708,11 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 </div>
             </form>
 
-            <!-- Sleek Status & Summary Meta Bar -->
+            <div id="liveTools" {'hidden' if not search_endpoint else ''}>
+                <button type="button" id="showTools" aria-expanded="false" aria-controls="cardTools">Bộ lọc và công cụ ▾</button>
+                <span id="liveHint"></span>
+                <button type="button" id="dTransfer">Tìm theo nhu cầu →</button>
+            </div>
             <div class="search-meta-bar">
                 <div class="meta-left">
                     <span id="resultsSummary" class="meta-pill meta-summary" role="status" aria-live="polite"></span>
@@ -2711,7 +2730,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             </div>
 
             <!-- Refined Quick Filter Toolbar -->
-            <div class="controls">
+            <div class="controls" id="cardTools" {'hidden' if search_endpoint else ''}>
                 <span class="filter-toolbar-label" id="lblFilterToolbar">🎯 Lọc kết quả:</span>
                 <select id="categoryFilter" class="select-filter" onchange="filterCards()">
                     <option value="">Tất cả phân loại</option>
@@ -2904,6 +2923,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
         let githubTotal = null;
         let resultMode = 'search';
         let searching = false;
+        let trendingStarted = false;
         let activeDomainPreset = 'all';
         const compareSet = new Set();
         let isAnalyticsOpen = false;
@@ -2999,7 +3019,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 searchPlaceholderDefault: "Ví dụ: agent, voice, Unity",
                 lblSearchScope: "Tìm kiếm theo",
                 optScopeName: "Tên project",
-                optScopeContent: "Từ khóa bên trong project (README)",
+                optScopeContent: "Nội dung README",
                 lblResultLimit: "Số lượng project",
                 lblKeywordMode: "Cách khớp từ khóa",
                 optModeAll: "Khớp tất cả từ khóa",
@@ -3141,7 +3161,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 lblAltText: "💡 Thay thế thương mại",
                 syncWatchlist: "🧠 Đồng bộ sở thích",
                 emptyState: "Không tìm thấy repository nào phù hợp với bộ lọc hiện tại.",
-                summaryText: (vis, filteredLen, totalLen, ghTotal, mode) => `Hiển thị ${{vis}} / ${{filteredLen}} kết quả phù hợp · ${{totalLen}} project đã tải${{ghTotal === null ? "" : (mode === 'trending' ? ` / ${{ghTotal}} project trong danh sách Trending` : ` / ${{ghTotal}} kết quả GitHub`)}}`,
+                summaryText: (vis, filteredLen, totalLen, ghTotal, mode) => `Hiển thị ${{vis}} / ${{filteredLen}} kết quả phù hợp · ${{totalLen}} project đã tải${{ghTotal === null ? "" : (mode === 'trending' ? ` / ${{ghTotal}} project trong danh sách Trending` : ` / ${{ghTotal}} kết quả ${{mode === 'hn' ? 'Hacker News' : 'GitHub'}}`)}}`,
                 
                 // Card Titles & Details
                 corePurposeTitle: "🎯 LÀM GÌ & TÁC DỤNG CỐT LÕI",
@@ -3182,7 +3202,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     skipped: "⏭️ Bỏ qua",
                     liked: "👍 Đã Like"
                 }},
-                tagNewEntry: "🌱 Mới xuất hiện",
+                tagNewEntry: "🌱 Lần đầu ghi nhận",
                 tagReturning: (times) => `🔄 Đã gặp ${{times || 1}} lần`,
                 tagAlt: (alt) => `💡 Thay thế: ${{alt}}`,
                 deepSummary: (engine, sources) => `Phân tích sâu · ${{engine}} · ${{sources}} nguồn`,
@@ -3221,7 +3241,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 bmPersonalNotes: "⭐ Ghi chú cá nhân",
 
                 bmEditBtn: "✏️ Sửa",
-                optScopeTopic: "🏷️ Chủ đề / Tag (GitHub Topics)",
+                optScopeTopic: "Chủ đề / Tag",
                 searchPlaceholderTopic: "Nhập topic/tag (vd: agent, rag, mcp, llm, terminal, rust)...",
                 searchHelpTopic: "Tìm kiếm repo có gắn topic/tag tương ứng trên GitHub. Có thể nhập nhiều tag cách nhau bằng dấu phẩy.",
                 lblTrendingTopics: "🏷️ Chủ đề nổi bật:",
@@ -3251,7 +3271,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 }},
                 modalNoEvidence: "Chưa có trích dẫn tài liệu cho phần này. Bạn có thể bật tùy chọn 'Phân tích sâu' khi tìm kiếm để tải thêm tài liệu liên kết.",
                 modalSourcesTitle: "Nguồn đã thu thập (nội dung chưa được xác minh độc lập):",
-                groundingHint: "Điểm heuristic về cấu trúc và dấu trích dẫn; chưa kiểm tra ID nguồn hoặc xác minh nội dung từng nhận định.",
+                groundingHint: "Điểm cấu trúc có đối chiếu mã trích dẫn với danh sách nguồn. Nội dung từng nhận định chưa được xác minh.",
                 deepTopics: {{
                     how_it_works: 'Cách hoạt động & kiến trúc',
                     practical_examples: 'Ví dụ thực tế & cách đánh giá',
@@ -3282,7 +3302,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 searchPlaceholderDefault: "e.g. agent, voice, Unity",
                 lblSearchScope: "Search by",
                 optScopeName: "Project name",
-                optScopeContent: "Keywords in project (README)",
+                optScopeContent: "README content",
                 lblResultLimit: "Result limit",
                 lblKeywordMode: "Keyword matching",
                 optModeAll: "Match all keywords",
@@ -3424,7 +3444,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 lblAltText: "💡 Commercial Alternative",
                 syncWatchlist: "🧠 Sync Preferences",
                 emptyState: "No repositories matched the current filters.",
-                summaryText: (vis, filteredLen, totalLen, ghTotal, mode) => `Showing ${{vis}} / ${{filteredLen}} matching results · ${{totalLen}} loaded projects${{ghTotal === null ? "" : (mode === 'trending' ? ` / ${{ghTotal}} Trending projects` : ` / ${{ghTotal}} GitHub results`)}}`,
+                summaryText: (vis, filteredLen, totalLen, ghTotal, mode) => `Showing ${{vis}} / ${{filteredLen}} matching results · ${{totalLen}} loaded projects${{ghTotal === null ? "" : (mode === 'trending' ? ` / ${{ghTotal}} Trending projects` : ` / ${{ghTotal}} ${{mode === 'hn' ? 'Hacker News' : 'GitHub'}} results`)}}`,
                 
                 // Card Titles & Details
                 corePurposeTitle: "🎯 WHAT IT DOES & CORE PURPOSE",
@@ -3465,7 +3485,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     skipped: "⏭️ Skipped",
                     liked: "👍 Liked"
                 }},
-                tagNewEntry: "🌱 New Entry",
+                tagNewEntry: "🌱 First recorded",
                 tagReturning: (times) => `🔄 Seen ${{times || 1}} times`,
                 tagAlt: (alt) => `💡 Alternative: ${{alt}}`,
                 deepSummary: (engine, sources) => `Deep Analysis · ${{engine}} · ${{sources}} sources`,
@@ -3504,7 +3524,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 bmPersonalNotes: "⭐ Personal Notes",
 
                 bmEditBtn: "✏️ Edit",
-                optScopeTopic: "🏷️ Topics / Tags (GitHub Topics)",
+                optScopeTopic: "Topics / Tags",
                 searchPlaceholderTopic: "Enter topic/tag (e.g. agent, rag, mcp, llm, terminal, rust)...",
                 searchHelpTopic: "Search repos tagged with specific GitHub topics. Separate multiple tags with commas.",
                 lblTrendingTopics: "🏷️ Trending Topics:",
@@ -3534,7 +3554,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 }},
                 modalNoEvidence: "No direct documentation excerpt found for this section yet. Enable 'Deep Research' in search to fetch linked documents.",
                 modalSourcesTitle: "Collected sources (content not independently verified):",
-                groundingHint: "Heuristic score for structure and citation markers; source IDs and individual claims have not been verified.",
+                groundingHint: "Structural score with source ID checks. Individual claims still need verification.",
                 deepTopics: {{
                     how_it_works: 'Architecture & How it works',
                     practical_examples: 'Practical Examples & Evaluation',
@@ -3785,6 +3805,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
 
             const t = I18N[currentLang] || I18N.vi;
             setText('mainTitle', t.mainTitle);
+            setText('dTransfer', currentLang === 'vi' ? 'Tìm theo nhu cầu →' : 'Open in Discovery →');
             setText('mainSubtitle', t.mainSubtitle);
             setText('lblSearchInput', t.lblSearchInput);
             setText('lblSearchScope', t.lblSearchScope);
@@ -3945,6 +3966,17 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             return String(value).replace(/[&<>"']/g, c => ({{'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}}[c]));
         }}
 
+        function isHn(r) {{
+            return String(r.timeframe || '').startsWith('hn_');
+        }}
+
+        function metricLabel(r) {{
+            const t = I18N[currentLang];
+            if (isHn(r)) return `▲ ${{r.hn_points ?? r.stars_since ?? '—'}} HN · ${{t.timeLabels[r.timeframe.slice(3)] || 'HN'}}`;
+            if (r.timeframe === 'search') return `★ ${{r.stars_total ?? '—'}}`;
+            return `★ ${{r.stars_since == null ? '—' : '+' + r.stars_since}} · ${{t.timeLabels[r.timeframe] || r.timeframe}}`;
+        }}
+
         function renderCards(list) {{
             const grid = document.getElementById("cardsGrid");
             const empty = document.getElementById("emptyState");
@@ -4017,17 +4049,21 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     <div>
                         <div class="card-header">
                             <a href="${{r.url}}" target="_blank" class="repo-title">📦 ${{r.name}}</a>
-                            <span class="stars-pill">${{r.timeframe === "search" ? `★ ${{r.stars_total}}` : `★ +${{r.stars_since || "0"}} · ${{t.timeLabels[r.timeframe] || r.timeframe}}`}}</span>
+                            <span class="stars-pill">${{escapeText(metricLabel(raw))}}</span>
                         </div>
+
+                        <div class="section-title">${{t.corePurposeTitle}}</div>
+                        <div id="${{corePurposeId}}" class="core-purpose">${{escapeText(displayCore)}}</div>
 
                         <!-- Status & Category Badges -->
                         <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px;">
                             <span class="pill-tag tag-category">🏷️ ${{r.category}}</span>
                             ${{isAiAnalyzed ? `<span class="pill-tag tag-ai-deepseek" title="${{escapeText(raw.engine_used)}}">${{aiBadgeLabel}}</span>` : ''}}
+                            ${{r.ai_cached_at ? `<span class="pill-tag tag-grounding">AI cache · ${{r.ai_cached_at}}</span>` : ''}}
                             ${{aiUsage ? `<span class="pill-tag tag-grounding" title="${{escapeText(aiTokensTitle)}}">🪙 ${{Number(aiUsage.total_tokens).toLocaleString()}} tokens</span>` : ''}}
                             ${{repoTypeDisplay ? `<span class="pill-tag tag-repo-type">${{escapeText(repoTypeDisplay)}}</span>` : ''}}
                             ${{r.grounding_score ? `<span class="pill-tag tag-grounding" title="${{escapeText(t.groundingHint)}}">🛡️ Grounding: ${{r.grounding_score}}/100</span>` : ''}}
-                            ${{r.is_new_entry ? `<span class="pill-tag tag-new-entry">${{t.tagNewEntry}}</span>` : `<span class="pill-tag tag-returning">${{t.tagReturning(r.times_seen)}}</span>`}}
+                            ${{r.times_seen === 0 ? '' : r.is_new_entry ? `<span class="pill-tag tag-new-entry">${{t.tagNewEntry}}</span>` : `<span class="pill-tag tag-returning">${{t.tagReturning(r.times_seen)}}</span>`}}
                             ${{r.velocity_badge ? `<span class="pill-tag ${{velClass}}">${{r.velocity_badge}}</span>` : ''}}
                             ${{r.maturity_badge ? `<span class="pill-tag ${{matClass}}" title="${{escapeText((raw.maturity_signals || []).join('; '))}}">${{r.maturity_badge}}</span>` : ''}}
                             ${{r.commercial_alternative ? `<span class="pill-tag tag-alternative">${{t.tagAlt(r.commercial_alternative)}}</span>` : ''}}
@@ -4059,6 +4095,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                                 <button type="button" class="btn-rate btn-dislike ${{raw.user_rating === -1 ? 'active' : ''}}" title="Not useful" data-action="dislike">👎</button>
                                 <button type="button" class="btn-rate btn-bookmark ${{isBookmarked ? 'active' : ''}}" title="${{isBookmarked ? t.btnBookmarked : t.btnBookmark}}" data-repo="${{r.name}}">🔖 <span class="bm-label">${{isBookmarked ? t.btnBookmarked : t.btnBookmark}}</span></button>
                                 <button type="button" class="btn-chat" title="${{t.chatBtnText}}">${{t.chatBtnText}}</button>
+                                ${{searchEndpoint ? `<button type="button" class="btn-chat-reports btn-rate">${{currentLang==='vi'?'Báo cáo':'Reports'}}</button>` : ''}}
                                 ${{searchEndpoint ? `<button type="button" class="btn-deepseek ${{isAiAnalyzed ? 'done' : ''}}" title="${{t.btnDeepSeekTitle}}" ${{document.getElementById('aiProvider')?.value === 'heuristic' ? 'disabled' : ''}}>${{isAiAnalyzed ? t.btnDeepSeekDone : t.btnDeepSeek}}</button>` : ''}}
                                 <button type="button" class="btn-similar" onclick="openSimilarModal('${{escapeText(raw.name)}}', ${{idx}})" title="${{t.btnSimilarTitle}}">
                                     <span>🔎</span> <span class="similar-label">${{t.btnSimilar}}</span>
@@ -4126,10 +4163,10 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                             <div class="card-sh-header">
                                 <span class="card-sh-title">📈 ${{t.starHistoryTitle}}</span>
                                 <button type="button" class="btn-toggle-card-sh" onclick="toggleCardStarHistory(this, '${{idx}}')">
-                                    <span class="sh-arrow">▴</span> <span class="sh-text">${{t.cardStarHistoryHide}}</span>
+                                    <span class="sh-arrow">${{allStarChartsVisible?'▴':'▾'}}</span> <span class="sh-text">${{allStarChartsVisible?t.cardStarHistoryHide:t.cardStarHistoryShow}}</span>
                                 </button>
                             </div>
-                            <div class="card-sh-body" id="cardSh_${{idx}}">
+                            <div class="card-sh-body" id="cardSh_${{idx}}" style="display:${{allStarChartsVisible?'block':'none'}}">
                                 <div class="sh-chart-wrapper">
                                     <div class="sh-loading" style="font-size:0.78rem; color:var(--text-muted); padding:8px 0;">⏳ Đang tải biểu đồ...</div>
                                     <img src="https://api.star-history.com/svg?repos=${{escapeText(r.name)}}&type=Date" 
@@ -4163,9 +4200,6 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                                 <button class="btn-copy">${{t.copyBtn}}</button>
                             </div>
                         ` : ''}}
-
-                        <div class="section-title">${{t.corePurposeTitle}}</div>
-                        <div id="${{corePurposeId}}" class="core-purpose">${{escapeText(displayCore)}}</div>
 
                         ${{featuresHtml ? `
                             <div class="section-title">${{t.featuresTitle}}</div>
@@ -4201,7 +4235,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     <div class="card-footer">
                         <div class="meta-stats">
                             <span>💻 ${{r.language || "Unknown"}}</span>
-                            <span>🌟 ${{r.stars_total}}</span>
+                            <span>${{isHn(r) ? `💬 ${{r.hn_comments ?? '—'}}` : `🌟 ${{r.stars_total ?? '—'}}`}}</span>
                         </div>
                         <div class="footer-actions">
                             <button type="button" class="btn-playground" title="${{t.btnPlaygroundTitle}}">
@@ -4270,6 +4304,9 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 }}
 
                 // Bookmark Event Listeners
+                card.querySelector('.btn-chat-reports')?.addEventListener('click', () => {{
+                    window.dispatchEvent(new CustomEvent('discovery-reports', {{detail: raw.url}}));
+                }});
                 const bmBtn = card.querySelector('.btn-bookmark');
                 const bmSummary = card.querySelector(`#bmSummary_${{idx}}`);
                 const bmEditor = card.querySelector(`#bmEditor_${{idx}}`);
@@ -4364,15 +4401,14 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                                 url: raw.url,
                                 description: raw.description || '',
                                 language: raw.language || '',
-                                stars_total: raw.stars_total || '0',
-                                forks_total: raw.forks_total || '0',
-                                stars_since: raw.stars_since || '0',
+                                stars_total: raw.stars_total,
+                                forks_total: raw.forks_total,
+                                stars_since: raw.stars_since,
                                 timeframe: raw.timeframe || 'daily',
                                 topics: raw.topics || [],
                                 hn_points: raw.hn_points,
                                 hn_comments: raw.hn_comments,
                                 hn_url: raw.hn_url,
-                                growth: raw.growth,
                                 deep: true,
                                 ...aiOpts,
                             }};
@@ -4470,6 +4506,19 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                             ansMsg.style.cssText = 'color:var(--text-main); background:rgba(63,185,80,0.08); padding:6px 8px; border-radius:4px; border-left:2px solid var(--accent-green); white-space:pre-wrap; line-height:1.4;';
                             ansMsg.textContent = answerText;
                             chatMessages.appendChild(ansMsg);
+                            if (data.engine_used) {{
+                                const method = document.createElement('small');
+                                method.textContent = [data.engine_used, data.warning].filter(Boolean).join(' · ');
+                                chatMessages.appendChild(method);
+                            }}
+                            for (const source of data.sources || []) {{
+                                if (!source.excerpt) continue;
+                                const ref = document.createElement('details'), title = document.createElement('summary');
+                                title.textContent = source.id + ' ' + source.title;
+                                ref.style.whiteSpace = 'pre-wrap';
+                                ref.append(title, source.excerpt);
+                                chatMessages.appendChild(ref);
+                            }}
                             chatMessages.scrollTop = chatMessages.scrollHeight;
                         }} catch (e) {{
                             loadingMsg.textContent = t.chatError + e.message;
@@ -4504,6 +4553,14 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                         paragraph.textContent = text;
                         paragraph.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem;margin-bottom:12px';
                         details.appendChild(paragraph);
+                        if (isAiAnalyzed) {{
+                            for (const evidence of raw.evidence || []) {{
+                                if (evidence.topic !== field || !evidence.quote || !text.includes('[' + evidence.source_id + ']')) continue;
+                                const ref = document.createElement('details'), title = document.createElement('summary');
+                                title.textContent = '[' + evidence.source_id + '] ' + (evidence.section || 'Trích đoạn');
+                                ref.append(title, evidence.quote);details.appendChild(ref);
+                            }}
+                        }}
                     }});
                 }});
                 (raw.data_sources || []).forEach(source => {{
@@ -4601,7 +4658,17 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             return String(value || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
         }}
 
+        function updateToolLabel() {{
+            if (searchEndpoint) {{
+                const count = ['categoryFilter','repoTypeFilter','maturityFilter','velocityFilter','statusFilter'].filter(id => document.getElementById(id).value).length
+                    + ['watchlistOnly','altOnly'].filter(id => document.getElementById(id).checked).length;
+                const text = currentLang === 'vi' ? 'Bộ lọc và công cụ' : 'Filters and tools';
+                setText('showTools', text + (count ? ' (' + count + ')' : '') + (document.getElementById('cardTools').hidden ? ' ▾' : ' ▴'));
+            }}
+        }}
+
         function filterCards() {{
+            updateToolLabel();
             const limitInput = document.getElementById('resultLimit');
             if (!limitInput.reportValidity()) return;
             const limit = Number(limitInput.value);
@@ -4825,6 +4892,13 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             }}
         }}
 
+        document.getElementById('showTools').onclick = event => {{
+            const tools = document.getElementById('cardTools');
+            tools.hidden = !tools.hidden;
+            event.currentTarget.setAttribute('aria-expanded', !tools.hidden);
+            updateToolLabel();
+        }};
+
         function clearCardFilters() {{
             ['categoryFilter', 'repoTypeFilter', 'maturityFilter', 'velocityFilter', 'statusFilter'].forEach(id => {{
                 const el = document.getElementById(id);
@@ -4886,7 +4960,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 `# ${{r.name}}`,
                 '',
                 `- **URL:** ${{r.url || ''}}`,
-                `- **Ngôn ngữ:** ${{r.language || 'Unknown'}} | **Stars:** ${{r.stars_total || '0'}} (+${{r.stars_since || '0'}} ${{r.timeframe || ''}})`,
+                `- **Ngôn ngữ:** ${{r.language || 'Unknown'}} | ${{metricLabel(r)}}`,
+                ...(isHn(r) || r.timeframe === 'search' ? [] : [`- **Tổng sao:** ${{r.stars_total ?? '—'}}`]),
                 `- **Phân loại:** ${{r.category || ''}} | **Engine:** ${{r.engine_used || 'heuristic'}}`,
                 '',
                 `## 🎯 Tác dụng cốt lõi`,
@@ -4962,14 +5037,17 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             const aiOptions = useBatchAi ? getSelectedAiOptions((currentLang === 'vi' ? 'Phân tích danh sách · tối đa ' : 'Batch analysis · up to ') + document.getElementById('resultLimit').value + ' repos') : {{}};
             if (!aiOptions) return;
             searching = true;
+            trendingStarted = true;
             const button = document.getElementById('searchButton');
             const status = document.getElementById('searchStatus');
             const error = document.getElementById('searchError');
             const t = I18N[currentLang];
             button.disabled = true; button.textContent = t.searchBtnSearching;
+            document.getElementById('cardsGrid').setAttribute('aria-busy', 'true');
             if (error) {{ error.textContent = ''; error.style.display = 'none'; }}
             if (status) {{
-                status.textContent = t.searchStatusSearching;
+                status.textContent = document.getElementById('dataSource').value === 'hn'
+                    ? (currentLang === 'vi' ? 'Đang tìm trên Hacker News…' : 'Searching Hacker News…') : t.searchStatusSearching;
                 status.style.display = 'inline-flex';
             }}
             try {{
@@ -4999,7 +5077,9 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 ['repoTypeFilter', 'maturityFilter', 'velocityFilter', 'statusFilter'].forEach(id => {{ const el = document.getElementById(id); if (el) el.value = ''; }});
                 ['watchlistOnly', 'altOnly'].forEach(id => document.getElementById(id).checked = false);
                 document.getElementById('loadedCount').textContent = t.countBadge(reposData.length);
-                filterCards();
+                activeTopicFilter = '';
+                updateTopicPillsUI();
+                selectDomainPreset('all');
                 if (status) {{
                     status.textContent = resultMode === 'trending' ? t.searchStatusTrendingDone : data.incomplete_results ? t.searchStatusIncomplete : t.searchStatusSearchDone;
                     status.style.display = 'inline-flex';
@@ -5017,7 +5097,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     status.style.display = 'inline-flex';
                 }}
             }} finally {{
-                searching = false; button.disabled = false; button.textContent = t.searchBtn;
+                document.getElementById('cardsGrid').setAttribute('aria-busy', 'false');
+                searching = false; button.disabled = false; updateSearchMode();
             }}
         }}
 
@@ -5029,11 +5110,21 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             const hasKeyword = Boolean(searchInput.value.trim());
             if (clearBtn) clearBtn.style.display = hasKeyword ? 'inline-block' : 'none';
 
-            document.getElementById('githubSort').disabled = !hasKeyword;
-            document.getElementById('keywordMode').disabled = !hasKeyword;
-            document.getElementById('trendingPeriod').disabled = hasKeyword;
+            const hn = document.getElementById('dataSource').value === 'hn';
+            document.getElementById('githubSort').disabled = !hasKeyword || hn;
+            document.getElementById('keywordMode').disabled = !hasKeyword || hn;
+            document.getElementById('githubLanguage').disabled = hn;
+            document.getElementById('trendingPeriod').disabled = hasKeyword && !hn;
+            document.getElementById('searchScope').parentElement.hidden = hn;
+            const vi = currentLang === 'vi';
+            const period = document.getElementById('trendingPeriod').selectedOptions[0].textContent;
+            if (!searching) setText('searchButton', hasKeyword ? (vi ? 'Tìm kiếm' : 'Search') : (vi ? 'Tải xu hướng' : 'Load trends'));
+            setText('liveHint', hn ? 'Hacker News · ' + period : hasKeyword ? 'GitHub Search' : 'GitHub Trending · ' + period);
             const scopeVal = document.getElementById('searchScope').value;
-            if (scopeVal === 'topic') {{
+            if (hn) {{
+                searchInput.placeholder = vi ? 'Tìm trên Hacker News' : 'Search Hacker News';
+                setText('searchHelp', vi ? 'Chọn kỳ trong Tùy chọn để lọc bài viết Hacker News.' : 'Choose a period in Options to filter Hacker News stories.');
+            }} else if (scopeVal === 'topic') {{
                 searchInput.placeholder = t.searchPlaceholderTopic;
                 document.getElementById('searchHelp').textContent = t.searchHelpTopic;
             }} else if (scopeVal === 'content') {{
@@ -5047,12 +5138,14 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
         }}
 
         document.getElementById('searchInput').addEventListener('input', updateSearchMode);
+        document.getElementById('trendingPeriod').addEventListener('change', updateSearchMode);
         document.getElementById('searchScope').addEventListener('change', updateSearchMode);
         document.getElementById('searchForm').addEventListener('submit', event => {{
             event.preventDefault(); searchProjects();
         }});
         document.getElementById('resetSearch').addEventListener('click', () => {{
             document.getElementById('searchForm').reset();
+            resetTrendingAI();
             updateSearchMode();
             updateAdvancedBadge();
             const err = document.getElementById('searchError');
@@ -5129,22 +5222,31 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
 
         function renderAnalyticsCharts(reposToChart) {{
             const repos = reposToChart || reposData || [];
-            if (!repos.length) return;
             const t = I18N[currentLang];
+            if (!repos.length) {{
+                for (const id of ['velocityChartBars', 'domainStackedBar', 'domainLegend', 'maturityBars']) {{
+                    setText(id, '');
+                }}
+                setText('chartVelocityTitle', t.chartVelocityTitle);
+                setText('analyticsSubtitle', currentLang === 'vi' ? 'Chưa có dữ liệu' : 'No data');
+                return;
+            }}
 
-            // 1. Velocity Leaderboard
-            const sortedByStars = [...repos].sort((a, b) => {{
-                const sA = Number(String(a.stars_since || a.hn_points || 0).replace(/[^0-9]/g, '')) || 0;
-                const sB = Number(String(b.stars_since || b.hn_points || 0).replace(/[^0-9]/g, '')) || 0;
-                return sB - sA;
-            }}).slice(0, 8);
-
-            const maxStars = Math.max(1, ...(sortedByStars.map(r => Number(String(r.stars_since || r.hn_points || 0).replace(/[^0-9]/g, '')) || 0)));
+            // Only compare observations measured in the same units.
+            const hnOnly = repos.every(isHn);
+            const candidates = repos.filter(r => hnOnly ? r.hn_points != null :
+                !isHn(r) && r.timeframe !== 'search' && r.stars_since != null);
+            const metric = r => Number(String(hnOnly ? r.hn_points : r.stars_since).replace(/,/g, '')) || 0;
+            const sortedByStars = [...candidates].sort((a, b) => metric(b) - metric(a)).slice(0, 8);
+            const maxStars = Math.max(1, ...sortedByStars.map(metric));
+            setText('chartVelocityTitle', hnOnly ? '▲ Hacker News' : t.chartVelocityTitle);
+            setText('analyticsSubtitle', hnOnly ? (currentLang === 'vi' ? 'Xếp theo điểm thảo luận' : 'Ranked by story points')
+                : candidates.length ? t.analyticsSubtitle : (currentLang === 'vi' ? 'Chưa có dữ liệu Trending' : 'No Trending data'));
             const barsContainer = document.getElementById('velocityChartBars');
             if (barsContainer) {{
                 barsContainer.innerHTML = '';
                 sortedByStars.forEach(r => {{
-                    const stars = Number(String(r.stars_since || r.hn_points || 0).replace(/[^0-9]/g, '')) || 0;
+                    const stars = metric(r);
                     const pct = Math.max(8, Math.round((stars / maxStars) * 100));
                     const row = document.createElement('div');
                     row.className = 'velocity-bar-row';
@@ -5153,7 +5255,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                         <div class="velocity-bar-bg">
                             <div class="velocity-bar-fill" style="width: ${{pct}}%;"></div>
                         </div>
-                        <div class="velocity-bar-val">${{r.hn_points ? '▲ ' + stars : '+' + stars.toLocaleString()}} ${{t.chartStarsUnit}}</div>
+                        <div class="velocity-bar-val">${{hnOnly ? '▲ ' + stars.toLocaleString() : '+' + stars.toLocaleString() + ' ' + t.chartStarsUnit}}</div>
                     `;
                     barsContainer.appendChild(row);
                 }});
@@ -5240,7 +5342,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
         }}
 
                 // Side-by-Side Comparison & Dock Logic
-                let allStarChartsVisible = true;
+        let allStarChartsVisible = !searchEndpoint;
         function toggleCardStarHistory(btn, idx) {{
             const body = document.getElementById(`cardSh_${{idx}}`);
             if (!body) return;
@@ -5384,7 +5486,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                                 <a href="${{escapeText(rawUrl)}}" target="_blank" style="font-size:0.95rem; font-weight:700; color:var(--accent-blue); text-decoration:none; word-break:break-word;">
                                     📦 ${{escapeText(item.name)}}
                                 </a>
-                                <span class="stars-pill" style="font-size:0.75rem;">★ ${{item.stars_total ? Number(item.stars_total).toLocaleString() : '0'}}</span>
+                                <span class="stars-pill" style="font-size:0.75rem;">★ ${{item.stars_total == null ? '—' : Number(item.stars_total).toLocaleString()}}</span>
                             </div>
                             <div style="display:flex; gap:6px; flex-wrap:wrap; font-size:0.78rem;">
                                 <span class="pill-tag">${{escapeText(item.language || 'Unknown')}}</span>
@@ -5998,8 +6100,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                                         <button type="button" class="btn-clear-compare" onclick="toggleCompareRepo('${{escapeText(r.name)}}'); openComparisonModal();" title="${{t.compareRemoveRepo}}">✕</button>
                                     </div>
                                     <div style="display:flex; gap:6px; flex-wrap:wrap; font-size:0.8rem; margin-bottom:10px;">
-                                        <span class="pill-tag">★ ${{r.stars_total ? Number(r.stars_total).toLocaleString() : '0'}}</span>
-                                        ${{r.stars_since ? `<span class="pill-tag">+${{r.stars_since}} stars</span>` : ''}}
+                                        <span class="pill-tag">${{escapeText(metricLabel(r))}}</span>
+                                        ${{!isHn(r) && r.timeframe !== 'search' ? `<span class="pill-tag">★ ${{escapeText(r.stars_total ?? '—')}}</span>` : ''}}
                                         <span class="pill-tag">${{escapeText(r.language || 'Unknown')}}</span>
                                     </div>
                                     <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -6154,12 +6256,12 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
             badgesContainer.innerHTML = '';
             const badges = [
                 `💻 ${{raw.language || 'Unknown'}}`,
-                raw.timeframe === 'search' ? `★ ${{raw.stars_total}}` : `★ +${{raw.stars_since || '0'}}`,
+                metricLabel(raw),
                 ...(Number.isFinite(raw.grounding_score) ? [`🛡️ Grounding: ${{raw.grounding_score}}/100`] : []),
                 `⚙️ Engine: ${{raw.engine_used || 'heuristic'}}`
             ];
             if (raw.velocity_badge) badges.push(raw.velocity_badge);
-            if (raw.hn_points) badges.push(`📰 HN: ▲ ${{raw.hn_points}} pts`);
+            if (raw.ai_cached_at) badges.push(`AI cache · ${{raw.ai_cached_at}}`);
             if (raw.latest_release && raw.latest_release.tag_name) badges.push(`🏷️ Release: ${{raw.latest_release.tag_name}}`);
             if (raw.community_pulse && raw.community_pulse.pulse_status) badges.push(currentLang === 'vi' ? raw.community_pulse.pulse_badge_vi : raw.community_pulse.pulse_badge_en);
             if (raw.community_pulse && raw.community_pulse.license_spdx) badges.push(`📜 ${{raw.community_pulse.license_spdx}}`);
@@ -6602,7 +6704,7 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 list.forEach((b, i) => {{
                     const r = b.repo_data || {{}};
                     const url = r.url || `https://github.com/${{b.full_name}}`;
-                    const stars = r.stars_total ? ` (★ ${{r.stars_total.toLocaleString()}})` : '';
+                    const stars = isHn(r) ? ` (${{metricLabel(r)}})` : r.stars_total != null ? ` (★ ${{r.stars_total.toLocaleString()}})` : '';
                     md += `### ${{i + 1}}. [${{b.full_name}}](${{url}})${{stars}}\n`;
                     if (b.tags && b.tags.length) {{
                         md += `- **Tags:** ${{b.tags.map(tag => `\`${{tag}}\``).join(', ')}}\n`;
@@ -6672,8 +6774,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                 const header = document.createElement('tr');
                 header.style.cssText = 'border-bottom:1px solid var(--border); color:var(--text-muted); text-align:left;';
                 const cols = (currentLang === 'vi')
-                    ? ['Repository', 'Số lần', 'Stars mới nhất', 'Biến động', 'Lần cuối']
-                    : ['Repository', 'Seen', 'Latest Stars', 'Delta', 'Last Seen'];
+                    ? ['Repository', 'Lượt ghi', 'Số ngày thấy trên Trending', 'Sao gần nhất', 'Thay đổi từ đầu', 'Lần cuối']
+                    : ['Repository', 'Snapshots', 'Days seen on Trending', 'Latest stars', 'Net change', 'Last seen'];
                 cols.forEach(c => {{
                     const th = document.createElement('th');
                     th.style.cssText = 'padding:6px 8px;';
@@ -6691,16 +6793,21 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     const tdSeen = document.createElement('td');
                     tdSeen.style.cssText = 'padding:7px 8px;';
                     tdSeen.textContent = `${{item.times_seen}}x`;
+                    const tdDays = document.createElement('td');
+                    tdDays.style.cssText = 'padding:7px 8px;';
+                    tdDays.textContent = String(item.trending_days ?? '—');
                     const tdStars = document.createElement('td');
                     tdStars.style.cssText = 'padding:7px 8px;';
-                    tdStars.textContent = (item.stars_total || 0).toLocaleString();
+                    tdStars.textContent = item.stars_total == null ? '—' : item.stars_total.toLocaleString();
                     const tdDelta = document.createElement('td');
-                    tdDelta.style.cssText = 'padding:7px 8px; color:var(--accent-green);';
-                    tdDelta.textContent = item.star_delta > 0 ? `+${{item.star_delta.toLocaleString()}}` : '0';
+                    const delta = item.star_delta;
+                    tdDelta.style.padding = '7px 8px';
+                    tdDelta.style.color = delta < 0 ? 'var(--accent-red)' : delta > 0 ? 'var(--accent-green)' : 'var(--text-muted)';
+                    tdDelta.textContent = delta == null ? '—' : (delta > 0 ? '+' : '') + delta.toLocaleString();
                     const tdDate = document.createElement('td');
                     tdDate.style.cssText = 'padding:7px 8px; color:var(--text-muted);';
                     tdDate.textContent = (item.last_seen_at || '').slice(0, 16).replace('T', ' ');
-                    tr.append(tdName, tdSeen, tdStars, tdDelta, tdDate);
+                    tr.append(tdName, tdSeen, tdDays, tdStars, tdDelta, tdDate);
                     table.appendChild(tr);
                 }});
                 body.appendChild(table);
@@ -6730,7 +6837,9 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
                     left.style.color = 'var(--text-muted)';
                     left.textContent = (s.captured_at || '').slice(0, 19).replace('T', ' ');
                     const right = document.createElement('span');
-                    right.textContent = `★ ${{(s.stars_total || 0).toLocaleString()}} (+${{(s.stars_since || 0).toLocaleString()}}) ${{s.velocity_badge || ''}}`;
+                    right.textContent = isHn(s) ? metricLabel(s) :
+                        `★ ${{s.stars_total == null ? '—' : s.stars_total.toLocaleString()}} · ${{I18N[currentLang].timeLabels[s.timeframe] || s.timeframe}}` +
+                        (s.stars_since == null ? '' : ` (+${{s.stars_since.toLocaleString()}})`);
                     row.append(left, right);
                     trajBox.appendChild(row);
                 }});
@@ -6807,9 +6916,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
         updateAdvancedBadge();
         updateBookmarkBadge();
         loadServerBookmarks();
-        if (searchEndpoint && (!reposData || reposData.length === 0)) {{
-            searchProjects();
-        }}
+        // Live navigation defers the first Trending request until that view is opened.
+        trendingStarted = reposData.length > 0;
     </script>
         <!-- Deep Dive Modal -->
         <div id="deepDiveModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">

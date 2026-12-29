@@ -1,16 +1,16 @@
 import json
 import os
 import tempfile
-import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 
 from src import discovery, discovery_sources as sources
 from src.html_dashboard import generate_html_dashboard
 from src.search_server import discover_projects
+from tests.storage import IsolatedStorageTestCase
 
 
-class DiscoveryTests(unittest.TestCase):
+class DiscoveryTests(IsolatedStorageTestCase):
     @patch.dict(os.environ, {'OPENAI_API_KEY': 'fake-env', 'AI_PROVIDER': 'openai',
                              'OPENAI_BASE_URL': 'https://example.org/v1'})
     @patch('src.discovery.call_ai_completion')

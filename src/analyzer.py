@@ -1,8 +1,10 @@
 """Analyzer Engine: Analyzes what each GitHub repository does (Heuristic + AI)."""
 
+import hashlib
 import json
 import os
 import re
+import sqlite3
 import sys
 import urllib.parse
 import urllib.error
@@ -28,8 +30,8 @@ class RepoAnalysis:
     repo: str
     url: str
     language: str
-    stars_total: str
-    stars_since: str
+    stars_total: Optional[str]
+    stars_since: Optional[str]
     timeframe: str
     description: str
 
@@ -101,6 +103,10 @@ class RepoAnalysis:
     community_pulse: Optional[Dict[str, Any]] = None
     playground: Optional[Dict[str, Any]] = None
     ai_usage: Optional[Dict[str, Any]] = None
+    ai_cached_at: Optional[str] = None
+    hn_points: Optional[int] = None
+    hn_comments: Optional[int] = None
+    hn_url: str = ""
 
     def to_dict(self) -> Dict[str, any]:
         return {
@@ -162,7 +168,10 @@ class RepoAnalysis:
             "latest_release": getattr(self, "latest_release", None),
             "community_pulse": getattr(self, "community_pulse", None),
             "playground": getattr(self, "playground", None),
-            "ai_usage": getattr(self, "ai_usage", None),
+            "ai_usage": self.ai_usage,
+            **({"ai_cached_at": self.ai_cached_at} if self.ai_cached_at else {}),
+            **({"hn_points": self.hn_points, "hn_comments": self.hn_comments, "hn_url": self.hn_url}
+               if self.timeframe.startswith("hn_") else {}),
         }
 
 
@@ -786,6 +795,20 @@ def _add_heuristic_provenance(
             })
 
 
+def _source_summary(repo: TrendingRepo) -> str:
+    if repo.timeframe.startswith("hn_"):
+        points = repo.hn_points if repo.hn_points is not None else "—"
+        comments = repo.hn_comments if repo.hn_comments is not None else "—"
+        return f"Hacker News ghi nhận ▲ {points} điểm và {comments} bình luận. Chưa có dữ liệu sao GitHub."
+    total = repo.stars_total if repo.stars_total is not None else "—"
+    if repo.timeframe == "search":
+        return f"Kết quả GitHub Search với tổng số sao {total}. Chưa có dữ liệu GitHub Trending."
+    if repo.stars_since is None:
+        return f"Chưa có số liệu sao mới trong kỳ {repo.timeframe}. Tổng số sao hiện tại là {total}."
+    return (f"GitHub ghi nhận +{repo.stars_since} stars trong kỳ {repo.timeframe} (tổng {total}). "
+            "Chưa xác định nguyên nhân tăng trưởng từ các nguồn đã đọc.")
+
+
 def analyze_repo_heuristic(repo: TrendingRepo, readme_raw: Optional[str] = None) -> RepoAnalysis:
     """Perform heuristic analysis on a repository without needing an LLM."""
     combined_info = f"{repo.name} {repo.description}"
@@ -860,7 +883,7 @@ def analyze_repo_heuristic(repo: TrendingRepo, readme_raw: Optional[str] = None)
         real_world_impact=real_world_impact,
         target_audience=f"{role_info['roles']} ({role_info['major']})",
         use_cases=use_cases,
-        why_trending=f"GitHub ghi nhận +{repo.stars_since} stars trong kỳ {repo.timeframe}. Chưa xác định nguyên nhân tăng trưởng từ các nguồn đã đọc.",
+        why_trending=_source_summary(repo),
         quick_verdict="Phân tích từ tài liệu, chưa chạy thử. Đọc cách hoạt động, yêu cầu triển khai và giới hạn trước khi quyết định áp dụng.",
         engine_used="heuristic",
         core_purpose_vi=core_purpose,
@@ -1191,12 +1214,12 @@ def analyze_repo_ai(
     system_instruction = (
         "Bạn là một chuyên gia phân tích công nghệ phần mềm và mã nguồn mở cấp cao, "
         "luôn tuân thủ nguyên tắc tự phản biện (self-critique) và bằng chứng xác thực (grounding). "
-        "Nhiệm vụ của bạn là phân tích một repository đang thịnh hành trên GitHub Trending, "
+        "Nhiệm vụ của bạn là phân tích một repository GitHub theo dữ liệu nguồn được cung cấp, "
         "giải thích rõ ràng, sâu sắc, giàu chi tiết kỹ thuật bằng tiếng Việt cho lập trình viên hiểu chính xác: "
         "1. Dự án này là gì, cơ chế cốt lõi ra sao và giải quyết bài toán gì? "
         "2. Điểm ăn tiền / tính năng kỹ thuật nổi bật nhất là gì (nêu tên module/giao thức nếu có)? "
         "3. Dành cho ai và áp dụng trong 3 bối cảnh cụ thể nào (Doanh nghiệp/Production, Lập trình viên, Tích hợp hệ sinh thái)? "
-        "4. Tại sao nó đang trending? "
+        "4. Nguồn ghi nhận mức độ quan tâm ra sao? Phân biệt điểm Hacker News với sao GitHub. "
         "5. Đánh giá nhanh về mức độ thực dụng và những gì cần kiểm chứng. "
         "Tuyệt đối không dùng lời khen sáo rỗng hoặc từ ngữ tiếp thị/tuyệt đối hóa nếu không có số liệu benchmark độc lập. "
         "Giải thích luồng đầu vào → xử lý → đầu ra, các thành phần kiến trúc và vai trò của chúng. "
@@ -1216,8 +1239,8 @@ def analyze_repo_ai(
 === BẮT ĐẦU PHÂN TÍCH REPOSITORY MỤC TIÊU ===
 Dự án: {repo.name}
 Ngôn ngữ: {repo.language}
-Tổng sao: {repo.stars_total} (+{repo.stars_since} trong {repo.timeframe})
-Mô tả từ GitHub: {repo.description}
+{_source_summary(repo)}
+Mô tả hoặc tiêu đề bài đăng: {repo.description}
 URL: {repo.url}
 
 Nội dung trích xuất từ README, cấu trúc code/manifest và tài liệu liên quan:
@@ -1282,6 +1305,7 @@ Trả về JSON đúng cấu trúc sau:
         en_purpose = (parsed.get("core_purpose_en") or "").strip() or (repo.description or "")
         analysis = RepoAnalysis(
             **{field_name: parsed.get(field_name, []) for field_name in list_fields if field_name not in ("key_features", "use_cases")},
+            data_sources=[{k: v for k, v in source.items() if k != 'content'} for source in sources],
             suitable_major=parsed.get("suitable_major", ""),
             target_roles=parsed.get("target_roles", ""),
             real_world_impact=parsed.get("real_world_impact", ""),
@@ -1310,7 +1334,9 @@ Trả về JSON đúng cấu trúc sau:
             key_features_en=parsed.get("key_features_en", []) if isinstance(parsed.get("key_features_en"), list) else [],
             ai_usage=ai_usage,
         )
-        from src.grounding import sanitize_and_ground_analysis
+        from src.grounding import invalid_citations, sanitize_and_ground_analysis
+        if invalid_citations(vars(analysis)):
+            raise ValueError('Unknown source citation')
         return sanitize_and_ground_analysis(analysis)
     except AIProviderError as exc:
         if raise_on_error:
@@ -1398,6 +1424,132 @@ def generate_architecture_mermaid(
     CoreEngine --> OutputTarget(["📤 Output Result / Target State"])"""
 
 
+def _apply_current_metrics(analysis: RepoAnalysis, repo: TrendingRepo, watchlist: Optional[dict]) -> None:
+    """Apply the current source, time window and watchlist before recording a snapshot."""
+    if repo.timeframe.startswith("hn_"):
+        analysis.stars_total = analysis.stars_since = None
+        analysis.hn_points, analysis.hn_comments, analysis.hn_url = repo.hn_points, repo.hn_comments, repo.hn_url
+        analysis.velocity_score, analysis.velocity_label, analysis.velocity_badge = 0, "", "📰 Hacker News Trend"
+        analysis.why_trending = _source_summary(repo)
+    elif repo.timeframe == "search":
+        analysis.stars_since = None
+        analysis.velocity_score, analysis.velocity_label, analysis.velocity_badge = 0, "", ""
+        analysis.why_trending = _source_summary(repo)
+    else:
+        analysis.velocity_score, analysis.velocity_label, analysis.velocity_badge = calculate_velocity(
+            repo.stars_since, repo.stars_total, repo.timeframe
+        )
+    analysis.match_score, analysis.matched_keywords = compute_repo_match_score(
+        name=repo.name, description=repo.description,
+        language=repo.language, category=analysis.category,
+        extra_text=" ".join([analysis.core_purpose or "", *analysis.key_features, *analysis.tech_stack]),
+        watchlist=watchlist,
+    )
+
+    # Prefer current GitHub topics, otherwise infer them from this observation.
+    topics = list(repo.topics or [])
+    if not topics:
+        inferred = set()
+        if repo.language and repo.language.lower() != 'unknown':
+            inferred.add(repo.language.lower().replace(' ', '-'))
+        for t in analysis.tech_stack:
+            if t and len(t) <= 20:
+                inferred.add(t.lower().replace(' ', '-'))
+        for kw in getattr(analysis, 'matched_keywords', []):
+            if kw and len(kw) <= 20:
+                inferred.add(kw.lower().replace(' ', '-'))
+        desc_lower = (repo.description or '').lower()
+        for term in ('agent', 'llm', 'rag', 'cli', 'mcp', 'terminal', 'compiler', 'database', 'docker', 'k8s', 'security', 'automation', 'vision', 'diffusion'):
+            if term in desc_lower:
+                inferred.add(term)
+        topics = sorted(list(inferred))[:8]
+    analysis.topics = topics
+
+
+def _record_observation(analysis: RepoAnalysis) -> None:
+    from src.history_db import record_snapshot
+    try:
+        _, state = record_snapshot(analysis.to_dict())
+        for key, value in state.items():
+            setattr(analysis, key, value)
+    except (OSError, sqlite3.Error) as exc:
+        # A failed write must not trigger a new-repository notification.
+        analysis.is_new_entry, analysis.times_seen = False, 0
+        print(f"Không thể lưu lịch sử cho {analysis.name}: {exc}", file=sys.stderr)
+
+
+# Only these findings can be reused across requests. Old cache rows contain whole cards.
+_AI_TEXT = (
+    "category", "core_purpose", "suitable_major", "target_roles", "real_world_impact", "target_audience",
+    "quick_verdict", "engine_used", "repo_type", "repo_type_badge", "maturity_level", "maturity_badge",
+    "quick_run", "commercial_alternative", "research_depth", "few_shot_source", "core_purpose_vi",
+    "core_purpose_en", "suitable_major_en", "target_roles_en", "real_world_impact_en", "architecture_mermaid",
+    "architecture_description",
+)
+_AI_LISTS = (
+    "key_features", "use_cases", "maturity_signals", "tech_stack", "how_it_works", "practical_examples",
+    "limitations", "adoption_notes", "comparisons", "research_gaps", "grounding_critique", "key_features_vi",
+    "key_features_en", "use_cases_en",
+)
+_AI_FINDINGS = _AI_TEXT + _AI_LISTS + (
+    "evidence", "data_sources", "grounding_score", "is_commercial_alt", "playground",
+)
+
+
+def _cached_findings(data: dict) -> dict:
+    return {key: data[key] for key in _AI_FINDINGS if key in data}
+
+
+def ai_cache_scope(provider: str, base_url: Optional[str]) -> str:
+    """Distinguish endpoints using the same model without persisting the endpoint URL."""
+    return hashlib.sha256(resolve_ai_base_url(provider, base_url).encode()).hexdigest()
+
+
+def _load_metadata(analysis: RepoAnalysis, *, deep=False, refresh=False, cache_only=False) -> None:
+    from src.fetcher import fetch_repo_release, fetch_repo_community_pulse
+    for attr, fetch in (("latest_release", fetch_repo_release), ("community_pulse", fetch_repo_community_pulse)):
+        if getattr(analysis, attr) is None:
+            try:
+                value = fetch(analysis.owner, analysis.repo, use_cache=not deep,
+                              refresh=refresh or deep, cache_only=cache_only)
+                setattr(analysis, attr, value)
+            except (OSError, ValueError, TypeError, KeyError):
+                continue
+
+
+def restore_cached_analysis(repo: TrendingRepo, cached: dict, watchlist: Optional[dict]) -> Optional[RepoAnalysis]:
+    """Reuse AI findings without renewing their TTL or replaying old tokens and metrics."""
+    findings = _cached_findings(cached)
+    if any(not isinstance(findings.get(key, ""), str) for key in _AI_TEXT):
+        return None
+    if not findings.get("core_purpose", "").strip() or not findings.get("engine_used", "").startswith("ai"):
+        return None
+    for key in _AI_LISTS + ("evidence", "data_sources"):
+        items = findings.get(key, [])
+        expected = str if key in _AI_LISTS else dict
+        if not isinstance(items, list) or any(not isinstance(item, expected) for item in items):
+            return None
+    if (type(findings.get("grounding_score", 0)) is not int
+            or type(findings.get("is_commercial_alt", False)) is not bool
+            or not isinstance(findings.get("playground"), (dict, type(None)))):
+        return None
+    findings.setdefault("category", "")
+    analysis = RepoAnalysis(
+        name=repo.name, owner=repo.owner, repo=repo.repo, url=repo.url,
+        description=repo.description, language=repo.language, stars_total=repo.stars_total,
+        stars_since=repo.stars_since, timeframe=repo.timeframe, why_trending=_source_summary(repo),
+        ai_cached_at=cached["ai_cached_at"], **findings,
+    )
+    from src.grounding import invalid_citations, evaluate_grounding
+    if invalid_citations(vars(analysis)):
+        return None
+    analysis.grounding_score, analysis.grounding_critique = evaluate_grounding(analysis)
+    _apply_current_metrics(analysis, repo, watchlist)
+    _load_metadata(analysis, cache_only=True)
+    _record_observation(analysis)
+    return analysis
+
+
 def analyze_repository(
     repo: TrendingRepo,
     use_ai: bool = False,
@@ -1478,15 +1630,8 @@ def analyze_repository(
         analysis.research_gaps.append("Chưa chạy code hoặc xác minh benchmark; nhận xét dựa trên tài liệu.")
     if not analysis.engine_used.startswith("ai"):
         _add_heuristic_provenance(analysis, repo)
-        analysis.grounding_critique.append(
-            "Grounding chỉ phản ánh sự hiện diện của cấu trúc nguồn/trích dẫn; không phải xác minh độc lập tính đúng của nhận định."
-        )
-
-    # 1. Compute Velocity Score & Breakout Detection
-    v_score, v_label, v_badge = calculate_velocity(repo.stars_since, repo.stars_total, repo.timeframe)
-    analysis.velocity_score = v_score
-    analysis.velocity_label = v_label
-    analysis.velocity_badge = v_badge
+    from src.grounding import evaluate_grounding
+    analysis.grounding_score, analysis.grounding_critique = evaluate_grounding(analysis)
 
     # 2. Extract Tech Stack
     clean_readme = clean_markdown_for_analysis(readme_raw, max_chars=80000) if readme_raw else ""
@@ -1518,38 +1663,7 @@ def analyze_repository(
     analysis.commercial_alternative = comm_alt or ""
     analysis.is_commercial_alt = bool(comm_alt)
 
-    # 6. Personalization & Watchlist Match Score
-    if watchlist:
-        extra_ctx = " ".join(analysis.key_features + tech_stack)
-        m_score, m_keywords = compute_repo_match_score(
-            name=repo.name,
-            description=analysis.core_purpose or repo.description,
-            language=repo.language,
-            category=analysis.category,
-            extra_text=extra_ctx,
-            watchlist=watchlist,
-        )
-        analysis.match_score = m_score
-        analysis.matched_keywords = m_keywords
-
-    # 6.8. Repository Topics & Tags
-    topics = list(getattr(repo, 'topics', []))
-    if not topics:
-        inferred = set()
-        if repo.language and repo.language.lower() != 'unknown':
-            inferred.add(repo.language.lower().replace(' ', '-'))
-        for t in tech_stack:
-            if t and len(t) <= 20:
-                inferred.add(t.lower().replace(' ', '-'))
-        for kw in getattr(analysis, 'matched_keywords', []):
-            if kw and len(kw) <= 20:
-                inferred.add(kw.lower().replace(' ', '-'))
-        desc_lower = (repo.description or '').lower()
-        for term in ('agent', 'llm', 'rag', 'cli', 'mcp', 'terminal', 'compiler', 'database', 'docker', 'k8s', 'security', 'automation', 'vision', 'diffusion'):
-            if term in desc_lower:
-                inferred.add(term)
-        topics = sorted(list(inferred))[:8]
-    analysis.topics = topics
+    _apply_current_metrics(analysis, repo, watchlist)
 
     # 6.9. Architecture Diagram (Mermaid Pipeline)
     if not getattr(analysis, 'architecture_mermaid', ''):
@@ -1563,31 +1677,8 @@ def analyze_repository(
             language=repo.language,
         )
 
-    # 6.95. GitHub Latest Release & Changelog Radar
-    if fetch_readme and not getattr(analysis, 'latest_release', None):
-        try:
-            from src.fetcher import fetch_repo_release
-            analysis.latest_release = fetch_repo_release(
-                repo.owner,
-                repo.repo,
-                use_cache=not deep,
-                refresh=refresh_cache or deep,
-            )
-        except Exception:
-            analysis.latest_release = None
-
-    # 6.96. GitHub Community & Health Pulse
-    if fetch_readme and not getattr(analysis, 'community_pulse', None):
-        try:
-            from src.fetcher import fetch_repo_community_pulse
-            analysis.community_pulse = fetch_repo_community_pulse(
-                repo.owner,
-                repo.repo,
-                use_cache=not deep,
-                refresh=refresh_cache or deep,
-            )
-        except Exception:
-            analysis.community_pulse = None
+    if fetch_readme:
+        _load_metadata(analysis, deep=deep, refresh=refresh_cache)
 
     # 6.97. 1-Click Run & Docker Playground Manifest
     if not getattr(analysis, 'playground', None):
@@ -1606,33 +1697,19 @@ def analyze_repository(
         except Exception:
             analysis.playground = None
 
-    # 7. Temporal Trajectory & Historical Memory Lookup
-    try:
-        from src.history_db import get_repo_trajectory, save_snapshot, save_cached_ai_analysis
-        traj = get_repo_trajectory(repo.name)
-        analysis.is_new_entry = traj.get("is_new_entry", True)
-        analysis.times_seen = traj.get("times_seen", 0) + 1
-        analysis.first_seen_at = traj.get("first_seen_at")
-        analysis.user_rating = traj.get("user_rating", 0)
-        analysis.user_status = traj.get("user_status", "unread")
-        analysis.user_notes = traj.get("user_notes", "")
-        # Save current snapshot to historical SQLite database
-        as_dict = analysis.to_dict()
-        save_snapshot(as_dict)
-        if analysis.engine_used.startswith("ai"):
-            prov_tag, _, mod_tag = resolve_ai_provider(
-                provider=provider,
-                gemini_api_key=gemini_api_key,
-                deepseek_api_key=deepseek_api_key,
-                openai_api_key=openai_api_key,
-                api_key=api_key,
-                base_url=base_url,
-                model=model,
-            )
-            save_cached_ai_analysis(repo.name, as_dict, provider=prov_tag, model=mod_tag)
-    except Exception:
-        pass
-
+    _record_observation(analysis)
+    if analysis.engine_used.startswith("ai"):
+        from src.history_db import save_cached_ai_analysis
+        prov_tag, _, mod_tag = resolve_ai_provider(
+            provider=provider, gemini_api_key=gemini_api_key, deepseek_api_key=deepseek_api_key,
+            openai_api_key=openai_api_key, api_key=api_key, base_url=base_url, model=model,
+        )
+        try:
+            findings = _cached_findings(analysis.to_dict())
+            findings["cache_scope"] = ai_cache_scope(prov_tag, base_url)
+            save_cached_ai_analysis(repo.name, findings, provider=prov_tag, model=mod_tag)
+        except (OSError, sqlite3.Error) as exc:
+            print(f"Không thể lưu cache AI cho {repo.name}: {exc}", file=sys.stderr)
     return analysis
 
 

@@ -10,6 +10,7 @@ from src.html_dashboard import generate_html_dashboard
 from src.research import sections, linked_documents, collect_sources, research_context
 from src.scraper import TrendingRepo
 from src.maturity import extract_quick_run
+from tests.storage import IsolatedStorageTestCase
 
 
 def repo():
@@ -44,7 +45,7 @@ Unlike a hosted service, storage is managed locally.
 '''
 
 
-class TestResearch(unittest.TestCase):
+class TestResearch(IsolatedStorageTestCase):
     def test_headings_in_code_do_not_split_sections(self):
         usage = dict(sections(README))['Usage']
         self.assertIn('This is code', usage)

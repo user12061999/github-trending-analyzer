@@ -5,17 +5,18 @@ from pathlib import Path
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = 'github-trending-analyzer-2026-10-01'
+NAME = 'github-trending-analyzer-v2.0'
 
 
 def main():
     files = [ROOT / name for name in (
-        'gh_trending.py', 'trending', 'README.md', '.env.example', 'src/discovery.html',
+        'gh_trending.py', 'trending', 'start_dashboard.bat', 'README.md', '.env.example',
+        'src/discovery.html', 'src/discovery_tracking.js', 'src/discovery_projects.js',
         'watchlist.json', 'SKILL.md', 'PROJECT_REVIEW.md', 'RESEARCH_SAMPLE_VI.md')]
     for folder, pattern in [('src', '*.py'), ('tests', '*.py'), ('docs', '*.md'), ('scripts', '*.py'), ('.agents/skills/github-trending-analyzer', '*.md')]:
         files.extend(sorted((ROOT / folder).rglob(pattern)))
     files = sorted(set(files))
-    manifest = {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
+    manifest = {path.relative_to(ROOT).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
     output = ROOT / 'dist'
     output.mkdir(exist_ok=True)
     archive = output / (NAME + '.zip')

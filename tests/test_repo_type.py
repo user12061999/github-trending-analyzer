@@ -6,9 +6,10 @@ from src.repo_type import REPO_TYPES, detect_repo_type
 from src.maturity import evaluate_maturity, extract_quick_run
 from src.analyzer import RepoAnalysis, analyze_repository
 from src.scraper import TrendingRepo
+from tests.storage import IsolatedStorageTestCase
 
 
-class TestRepoType(unittest.TestCase):
+class TestRepoType(IsolatedStorageTestCase):
     def test_detect_course_tutorial(self):
         # 1. By repository name containing coursebook
         t1, b1 = detect_repo_type("cs341-illinois/coursebook", "Systems programming course book")

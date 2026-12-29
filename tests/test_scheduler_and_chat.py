@@ -16,11 +16,13 @@ from src.scheduler import (
 )
 from src.analyzer import RepoAnalysis
 from src.scraper import TrendingRepo
+from tests.storage import IsolatedStorageTestCase
 
 
-class TestRepoChat(unittest.TestCase):
+class TestRepoChat(IsolatedStorageTestCase):
 
     def setUp(self):
+        super().setUp()
         self.mock_analysis = {
             "name": "cool/agent-runner",
             "description": "Local agent sandbox runtime",
@@ -110,9 +112,10 @@ class TestRepoChat(unittest.TestCase):
         self.assertIn("src/main.py", user_msg)
 
 
-class TestScheduler(unittest.TestCase):
+class TestScheduler(IsolatedStorageTestCase):
 
     def setUp(self):
+        super().setUp()
         self.temp_dir = tempfile.TemporaryDirectory()
 
     def tearDown(self):

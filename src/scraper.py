@@ -10,6 +10,8 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
+from src.maturity import measured_star_count
+
 
 def get_ssl_context() -> ssl.SSLContext:
     """Create a resilient SSL context, handling macOS certificates."""
@@ -34,12 +36,24 @@ class TrendingRepo:
     description: str
     language: str
     language_color: str
-    stars_total: str
-    forks_total: str
-    stars_since: str
-    timeframe: str  # daily, weekly, monthly
+    stars_total: Optional[str]
+    forks_total: Optional[str]
+    stars_since: Optional[str]
+    timeframe: str  # daily, weekly, monthly, search, or hn_<period>
     built_by: List[str] = field(default_factory=list)
     topics: List[str] = field(default_factory=list)
+    hn_points: Optional[int] = None
+    hn_comments: Optional[int] = None
+    hn_url: str = ""
+
+    def __post_init__(self):
+        if self.timeframe.startswith("hn_"):
+            self.stars_total = self.stars_since = self.forks_total = None
+        else:
+            if measured_star_count(self.stars_total) is None:
+                self.stars_total = None
+            if self.timeframe == "search" or measured_star_count(self.stars_since) is None:
+                self.stars_since = None
 
     def to_dict(self) -> Dict[str, any]:
         return {
@@ -56,6 +70,8 @@ class TrendingRepo:
             "timeframe": self.timeframe,
             "built_by": self.built_by,
             "topics": self.topics,
+            **({"hn_points": self.hn_points, "hn_comments": self.hn_comments, "hn_url": self.hn_url}
+               if self.timeframe.startswith("hn_") else {}),
         }
 
 
@@ -99,9 +115,9 @@ class GitHubTrendingHTMLParser(html.parser.HTMLParser):
                 "description": "",
                 "language": "Unknown",
                 "language_color": "#8b949e",
-                "stars_total": "0",
+                "stars_total": None,
                 "forks_total": "0",
-                "stars_since": "0",
+                "stars_since": None,
                 "built_by": [],
             }
             return
@@ -203,7 +219,7 @@ class GitHubTrendingHTMLParser(html.parser.HTMLParser):
         if self._in_stars_since and tag == "span":
             self._in_stars_since = False
             since_text = "".join(self._current_text).strip()
-            num_match = re.search(r"([\d,]+)\s+stars", since_text)
+            num_match = re.search(r"([\d,]+)\s+stars?\b", since_text)
             if num_match:
                 self._current_repo["stars_since"] = num_match.group(1).replace(",", "")
             else:

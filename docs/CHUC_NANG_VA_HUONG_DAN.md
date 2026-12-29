@@ -1,6 +1,6 @@
 # GitHub Trending Analyzer — Chức năng và hướng dẫn
 
-Bản đóng gói ngày 01/10/2026. Tài liệu mô tả hành vi của mã nguồn đi kèm.
+Bản V2.0 tổ chức nghiên cứu theo dự án và gợi ý nguồn, ghi chú, kết quả thử từ thư viện trên máy.
 
 ## 1. Mục đích
 
@@ -10,7 +10,7 @@ Công cụ có dashboard local, CLI và xuất báo cáo. Không cần package P
 
 ## 2. Cài đặt và chạy
 
-Yêu cầu: Python 3.8 trở lên, kết nối Internet và chứng chỉ TLS hợp lệ cho Python.
+Đã kiểm thử trên Python 3.12. Tìm kiếm trực tuyến cần kết nối Internet và chứng chỉ TLS hợp lệ cho Python.
 Không cần Node.js, cơ sở dữ liệu hoặc API key ở chế độ mặc định.
 
 Giải nén ZIP, mở terminal trong thư mục `github-trending-analyzer`, chạy:
@@ -19,7 +19,7 @@ Giải nén ZIP, mở terminal trong thư mục `github-trending-analyzer`, ch�
 python3 gh_trending.py --serve
 ```
 
-Trên Windows có thể dùng `py -3 gh_trending.py --serve`.
+Trên Windows có thể chạy `start_dashboard.bat` hoặc `py -3 gh_trending.py --serve`.
 Trên macOS/Linux cũng có thể dùng launcher:
 
 ```bash
@@ -38,10 +38,19 @@ Server chỉ chạy trên máy local. File HTML xuất riêng không thay thế 
 
 ## 3. Tìm project trên dashboard
 
+Trên dashboard V2.0, chọn **Trending** để tìm repo. Mở **Tùy chọn** để đổi nguồn, kỳ, ngôn ngữ, giới hạn và AI. **Bộ lọc và công cụ** chứa các bộ lọc sau khi tải, watchlist, lịch sử repo và tùy chọn biểu đồ. Nút **Tìm theo nhu cầu** chuyển từ khóa đang nhập sang **AI Discovery** để bạn bổ sung ngữ cảnh rồi nhấn **Ctrl + Enter**.
+
+Trong **AI Discovery**, chọn **＋ Dự án mới** để tách hồ sơ công nghệ, báo cáo, kết quả thử và lịch của từng dự án. Mở **Báo cáo → ＋ Ghi chú mới** để lưu một cách làm. **Tìm trong dự án** tra cứu thư viện trên máy theo câu hỏi hoặc mục tiêu đã lưu. **Tìm giải pháp** gửi truy vấn đến các nguồn đã chọn. Mục tiêu riêng và ràng buộc chỉ dùng trên máy. Tất cả dự án dùng chung Bookmark Trending.
+
+Dữ liệu V1.4 nằm trong **Chung**. Mở báo cáo đã lưu rồi chọn **Chuyển tới** để chuyển cả nguồn và kết quả thử. **Hồ sơ → Lưu trữ** tạm dừng lịch và giữ dữ liệu. Khôi phục dự án xong, chọn **Tiếp tục** cho từng lịch cần chạy lại. [Xem hướng dẫn nâng cấp và cách chọn gợi ý](../README.md#nghiên-cứu-theo-dự-án).
+
+**Nghiên cứu của tôi** (`/#workspace`) tập hợp bookmark, nguồn lưu trên trình duyệt, báo cáo và kết quả thử. Mục **Lịch sử tìm** lưu tối đa 20 truy vấn Discovery trên trình duyệt. Mục **Theo dõi** quản lý truy vấn thủ công và lịch tự động đã bật. Chọn **Theo dõi truy vấn** trong Discovery để lưu thủ công hoặc bật lịch 6 giờ, mỗi ngày hay mỗi tuần. Chỉ lịch tự động đã bật mới chạy khi `--serve` mở. Lịch dùng từ khóa và hạn mức của các nguồn công khai, không gọi AI, Brave hay Tavily. [Xem cách đọc thay đổi và giới hạn lưu trữ](../README.md#theo-dõi-truy-vấn-discovery).
+
 | Điều khiển | Chức năng |
 |---|---|
 | Từ khóa | Nhập một từ hoặc nhiều từ khóa ngăn cách bằng dấu phẩy |
 | Tìm kiếm theo tên project | GitHub Search với `in:name` |
+| Chủ đề / Tag | Lọc repo theo `topic:` trên GitHub |
 | Tìm theo nội dung project | GitHub Search với `in:readme`; tìm nội dung README được lập chỉ mục |
 | Số lượng project | Từ 1 đến 30; có thể nhận ít hơn nếu GitHub không đủ kết quả |
 | Cách khớp | Khớp tất cả hoặc ít nhất một từ khóa |
@@ -74,7 +83,7 @@ Với Trending, tổng là số project trong trang Trending đã lấy. Tổng 
 Search không có nghĩa công cụ đã tải tất cả các kết quả đó.
 
 Bộ lọc phân loại, độ hoàn thiện, bứt phá (Trending), khớp sở thích và thay thế
-thương mại chỉ lọc danh sách đã tải. **Xóa bộ lọc** reset form và các bộ lọc,
+thương mại chỉ lọc danh sách đã tải. **Bỏ lọc** xóa các bộ lọc thẻ,
 không gọi GitHub và không tự tải danh sách khác. Nếu tìm kiếm lỗi, giữ lại
 kết quả trước đó và hiển thị thông báo.
 
@@ -84,6 +93,13 @@ kết quả trước đó và hiển thị thông báo.
 |---|---|
 | Trending | Stars mới trong kỳ ngày/tuần/tháng từ trang GitHub Trending; nhãn velocity theo heuristic |
 | Tìm theo tên hoặc README | Tổng stars riêng; stars mới hôm nay, 7 ngày và 30 ngày từ GitHub Star History API |
+| Hacker News | Điểm bài đăng và số bình luận. Các trường sao GitHub để trống. |
+| Lịch sử | Lượt ghi, số ngày thấy trên Trending, tổng sao gần nhất và thay đổi ròng từ lần đo đầu tiên |
+
+**Lịch sử** tính thay đổi từ hai lần đo tổng sao GitHub đầu và cuối, kể cả khi
+kết quả âm. Ví dụ, từ 100 xuống 80 sao sẽ hiện −20. Điểm Hacker News được loại
+khỏi phép tính. Nhiều lượt ghi Trending cùng ngày chỉ cộng một ngày. Lượt tìm
+GitHub Search và Hacker News vẫn tăng số lượt ghi nhưng không tăng số ngày Trending.
 
 Cửa sổ 7/30 ngày bao gồm ngày hiện tại, chưa kết thúc. Lịch sử được gom từ
 bucket ngày của GitHub; ranh giới ngày có thể lệch UTC. Đây là số lượt thêm
@@ -132,10 +148,20 @@ xác nhận.
 Bộ chấm Grounding xét sự hiện diện của trích dẫn, giới hạn, đề xuất đánh giá,
 thông tin còn thiếu và một số từ ngữ tuyệt đối hóa; điểm được chấm trong khoảng
 40–100. Bộ xử lý có thể làm mềm từ ngữ và thêm lưu ý chung khi thiếu giới hạn.
-Hiện bộ chấm chưa kiểm tra ID `[S1]` có trong danh sách nguồn hoặc nội dung
-nguồn có chứng minh nhận định hay không. Điểm cao vẫn có thể chứa thông tin sai.
+Bộ chấm đối chiếu ID như `[S1]` với danh sách nguồn. Mục có mã không tồn tại
+không được tính là trích dẫn hợp lệ. Điểm cao vẫn có thể đi kèm nhận định sai.
 Khi đọc báo cáo, đối chiếu đoạn trích với nguồn và kiểm chứng các nhận định
 quan trọng trên môi trường dự định dùng.
+
+Trong Q&A, mở từng mã dưới câu trả lời để đọc nội dung đã cấp. `[A1]` là bản
+phân tích lưu trên máy hoặc thông tin GitHub đã lưu. `[S1]` trong Q&A là README,
+các mã `S` tiếp theo có thể là tệp dự án. Khi câu trả lời AI thiếu trích dẫn
+hợp lệ, dashboard hiển thị lý do và phương thức thực tế đã trả lời. Việc repo
+nhắc đến sản phẩm thương mại chưa đủ để kết luận về giá hoặc quyền sử dụng.
+
+Để [so sánh và lưu kết quả thử](../README.md#từ-kết-quả-tìm-kiếm-đến-kết-quả-thử),
+mở AI Discovery trên dashboard chạy bằng `--serve`. Mã trích dẫn trong mỗi
+báo cáo được đánh lại theo thứ tự nguồn của chính báo cáo đó.
 
 ### Phân tích thường và sâu
 
@@ -155,8 +181,9 @@ khoảng trống bằng chứng được ghi rõ.
 Trong cả lượt thường và sâu có bước tải README, pipeline còn thử lấy release
 mới nhất qua GitHub API, fallback sang tag khi không có release, và lấy thông
 tin hoạt động cộng đồng. Dữ liệu này được bổ sung sau bước phân tích để hiển
-thị riêng, chưa tự động được đưa vào ngữ cảnh AI. Cache release/hoạt động chưa
-có TTL; chế độ sâu bỏ qua cache này, còn `--refresh-cache` chỉ làm mới README.
+thị riêng, chưa tự động được đưa vào ngữ cảnh AI. Cache release và hoạt động
+có hạn mặc định 6 giờ. Chế độ sâu bỏ qua cache này. Cờ `--refresh-cache` thử
+tải lại cả README, release và hoạt động, có thể dùng dữ liệu cũ khi gặp lỗi.
 Không tải được dữ liệu chưa đủ để kết luận repo không có release hoặc ngừng
 hoạt động.
 
@@ -179,14 +206,14 @@ export GEMINI_API_KEY="your_api_key_here"
 python3 gh_trending.py --serve --deep --ai --provider gemini
 ```
 
-Trong dashboard, checkbox **Dùng AI cho cả danh sách tìm kiếm** mặc định tắt;
-khi tắt, tìm kiếm không gọi AI mới cho cả danh sách dù server có `--ai`.
-Dashboard có thể khôi phục bản phân tích AI đã lưu tối đa 24 giờ. Nút AI trên
-từng thẻ và Q&A dùng lựa chọn trong **⚙️ Tùy chọn**, có thể gọi API dù server
-không khởi động với `--ai` khi chọn provider AI cụ thể. Nút từng thẻ dùng đúng
-provider/model đã chọn; **Mặc định server** giữ cấu hình server và báo lỗi nếu
-AI chưa bật. **Chỉ Heuristic** vô hiệu hóa nút AI từng thẻ và dùng heuristic
-cho Q&A. Cấu hình custom cũ không được gửi khi chọn provider khác.
+Trên dashboard, **Dùng AI cho cả danh sách tìm kiếm** mặc định tắt. Khi tắt,
+danh sách dùng heuristic dù server có `--ai`. Khi bật và xác nhận, dashboard có
+thể dùng lại kết quả AI phù hợp trong 24 giờ. Nhãn **AI cache** ghi thời điểm
+tạo kết quả. Các chỉ số và lịch sử vẫn cập nhật theo lượt hiện tại. Chọn
+**Phân tích sâu** hoặc chạy server với `--refresh-cache` để bỏ qua cache AI.
+Nút AI từng thẻ luôn yêu cầu phân tích mới. Nút này và Q&A dùng provider trong
+**⚙️ Tùy chọn**. **Chỉ Heuristic** vô hiệu hóa nút AI từng thẻ và dùng heuristic
+cho Q&A.
 
 Tìm kiếm/heuristic gửi request tới GitHub. AI gửi nội dung nguồn được chọn và
 mẫu phân tích vào API riêng của provider, có thể phát sinh phí theo tài khoản.
@@ -238,12 +265,13 @@ lọc CLI như `--alt`, `--match`, `--since`, `--limit` không cấu hình form 
 | Key/model/base URL của từng provider | Xem bảng dùng chung trong [Cấu hình AI](CAU_HINH_AI.md#2-provider-api-key-model-và-endpoint) |
 | `GH_TRENDING_PYTHON` | Chọn interpreter cho launcher `./trending` |
 | `GH_TRENDING_README_CACHE_TTL` | TTL README cache tính bằng giây; mặc định `86400` |
+| `GH_TRENDING_METADATA_CACHE_TTL` | Thời hạn cache release và hoạt động cộng đồng tính bằng giây, mặc định `21600` |
 
 `.env.example` chỉ là mẫu, chương trình **không tự nạp `.env`**. Đặt biến trong
-môi trường terminal trước khi chạy. Với server/lịch chạy, dùng biến môi trường
-cho key và base URL. Dashboard có thể ghi đè theo request bằng key tạm trong
-**⚙️ Tùy chọn**; key này lưu trong `sessionStorage` của tab. Xóa key tạm không
-xóa key môi trường của server.
+môi trường terminal trước khi chạy. Với lịch chạy, cấu hình khóa và địa chỉ
+dịch vụ qua biến môi trường. Trên dashboard, nhập khóa cho một thao tác trong
+**⚙️ Tùy chọn** hoặc chọn **Dùng khóa môi trường** cho provider tích hợp.
+Dashboard xóa khóa nhập riêng khỏi ô nhập sau khi bạn xác nhận.
 
 ## 9. Luồng xử lý và cấu trúc mã
 
@@ -261,6 +289,9 @@ Server nhận tối đa 2 request phân tích cùng lúc; lượt dư nhận th�
 | `src/analyzer.py` | Model dữ liệu, heuristic và adapter AI DeepSeek/OpenAI/Gemini/custom |
 | `src/maturity.py`, `src/alternatives.py`, `src/watchlist.py` | Nhãn đánh giá và điểm sở thích |
 | `src/html_dashboard.py`, `src/formatter.py` | Dashboard, terminal, Markdown |
+| `src/discovery.html`, `src/discovery_workspace.py` | Discovery, nguồn đã lưu, báo cáo, kết quả thử |
+| `src/discovery_projects.js`, `src/discovery_recommendations.py` | Chọn dự án, quản lý hồ sơ và tìm gợi ý từ thư viện trên máy |
+| `src/discovery_tracking.js`, `src/discovery_tracking.py` | Theo dõi truy vấn và nhật ký thay đổi trong SQLite |
 | `tests/` | Kiểm tra tự động |
 
 Server kiểm tra Host/Origin local; không phục vụ file workspace hoặc key.
@@ -272,8 +303,7 @@ HTML escape dữ liệu repo và JSON nhúng; nội dung tài liệu không đư
 python3 -m unittest discover -s tests -q
 ```
 
-Bản mã nguồn trước đóng gói đạt 45 kiểm tra. Kiểm tra tự động dùng dữ liệu mock,
-không đảm bảo GitHub/Gemini luôn hoạt động hoặc trả cùng kết quả trong tương lai.
+Dùng `python scripts/test_offline.py` để chạy toàn bộ kiểm thử với kết nối mạng ngoài bị chặn. Kiểm thử dùng dữ liệu giả lập và thư mục tạm. Tình trạng dịch vụ trực tuyến cần được kiểm tra riêng.
 
 | Hiện tượng | Cách xử lý |
 |---|---|

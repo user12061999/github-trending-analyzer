@@ -10,6 +10,7 @@ Tạo bản ZIP mã nguồn: `python3 scripts/package_release.py` (đầu ra tro
 
 ## ✨ Tính năng nổi bật
 
+- **V2.0 · Nghiên cứu theo dự án** lưu hồ sơ riêng cho từng công việc, tìm lại báo cáo và kết quả thử ngay trên máy. Chạy `python gh_trending.py --serve` rồi mở `/#discovery`. [Tạo dự án đầu tiên](#nghiên-cứu-theo-dự-án) · [Theo dõi truy vấn](#theo-dõi-truy-vấn-discovery).
 - 🚀 **Zero-Dependency:** Chạy trực tiếp bằng thư viện chuẩn của Python 3 (không cần cài thêm bất kỳ package ngoài nào).
 - 💡 **Nhận diện định vị thay thế thương mại (Alternative to...):** Tìm dấu hiệu trong mô tả/README về việc thay thế sản phẩm như `ElevenLabs`, `Notion`, `Datadog`, `Cursor`, `Postman`, `Firebase`; chưa kiểm chứng mức tương đương về tính năng, chất lượng hoặc chi phí.
 - ⚡ **Tín hiệu tăng stars (Breakout & Velocity Score):** Xếp nhóm theo stars trong kỳ và ước tính stars/ngày (`🔥 Breakout Star`, `⚡ High Velocity`, `🏛️ Established Giant`); nhãn không xác nhận tuổi repo hoặc nguyên nhân tăng stars.
@@ -154,9 +155,9 @@ chuyển vào hai luồng đó. Dashboard cho phép chọn AI riêng trong **⚙
   thông tin còn thiếu và một số từ ngữ tuyệt đối hóa. Bộ xử lý cũng làm mềm
   một số câu tiếp thị và bổ sung lưu ý chung khi thiếu mục giới hạn.
 
-Điểm Grounding phản ánh cấu trúc và dấu hiệu trích dẫn. Bộ chấm hiện chưa đối
-chiếu ID nguồn với danh sách nguồn hoặc xác nhận đoạn nguồn chứng minh từng
-nhận định. Điểm cao vẫn có thể đi kèm nhận định sai. Đọc nguồn và thử nghiệm
+Điểm Grounding phản ánh cấu trúc và đối chiếu mã trích dẫn với danh sách nguồn.
+Đoạn có mã lạ không được cộng điểm trích dẫn. Mã hợp lệ vẫn có thể đi kèm
+nhận định sai. Đọc nguồn và thử nghiệm
 trên môi trường mục tiêu trước khi quyết định áp dụng.
 
 ### 12. Lập lịch tự động định kỳ (Scheduler Automation & Webhooks)
@@ -234,13 +235,15 @@ python3 -m unittest discover tests
 
 Trên Windows có thể dùng `python scripts/test_offline.py`. Lệnh này chặn các thao tác phân giải tên và kết nối socket ra ngoài trong tiến trình Python chạy test, vẫn cho phép dashboard thử nghiệm trên loopback. Nếu có thao tác bị chặn, lệnh báo tên bài kiểm thử và trả mã lỗi kể cả khi ứng dụng bắt ngoại lệ. Cơ chế này không kiểm soát tiến trình con hoặc kết nối của thư viện native ngoài các sự kiện audit của Python.
 
+Cả hai cách chạy đều dùng vùng lưu trữ tạm cho các kiểm thử có ghi dữ liệu. Khi viết test gọi bộ phân tích hoặc server với đường dẫn mặc định, kế thừa `IsolatedStorageTestCase` trong [tests/storage.py](tests/storage.py). Nếu tự định nghĩa `setUp()`, gọi `super().setUp()` trước để chuyển SQLite, cache và watchlist sang thư mục riêng của từng test, kể cả khi dùng nhiều luồng.
+
 ## Phân tích nội dung sâu
 
 ```bash
 # Đọc README mới + metadata + tối đa 3 tài liệu được README liên kết trong cùng repo
 ./trending --deep --limit 5 -o deep_report.md
 
-# Bỏ qua cache README trong lượt chạy thường; TTL mặc định 24 giờ
+# Thử tải lại README, release và hoạt động cộng đồng
 ./trending --refresh-cache --limit 5
 
 # AI diễn giải tiếng Việt, giải thích cơ chế và use cases, dẫn nguồn [S1], [S2]
@@ -267,14 +270,15 @@ thu thập tài liệu ngoài repo.
 Khi có bước tải README, pipeline còn thử lấy release mới nhất (hoặc tag nếu
 không có release) và thông tin hoạt động cộng đồng để hiển thị riêng sau bước
 phân tích. Các dữ liệu đó chưa tự động được đưa vào ngữ cảnh AI hoặc chứng
-minh nguyên nhân tăng stars. Cache release/hoạt động chưa có TTL; `--deep`
-bỏ qua cache này. `--refresh-cache` chỉ áp dụng cho README.
+minh nguyên nhân tăng stars. Cache release và hoạt động có hạn mặc định 6 giờ.
+Đặt `GH_TRENDING_METADATA_CACHE_TTL` theo giây để thay đổi thời hạn.
 
 API GitHub không xác thực có thể rate limit; lỗi nguồn và fallback AI của bước
 phân tích được ghi nhận. Chế độ thường dùng cache README
 tối đa 24 giờ (có thể đặt `GH_TRENDING_README_CACHE_TTL` theo giây).
-`--refresh-cache` thử tải mới; nếu mạng lỗi, cache cũ có thể được dùng lại nhưng
-được đánh dấu stale cùng tuổi cache. Chế độ deep yêu cầu tải lại và không fallback.
+`--refresh-cache` thử tải mới README, release và hoạt động cộng đồng. Khi mạng lỗi,
+công cụ có thể dùng lại dữ liệu cũ và đánh dấu README là `stale` kèm tuổi cache.
+`--deep` bỏ qua cả ba cache này, kể cả khi tải thất bại.
 
 Provider/model và nội dung gửi API được mô tả trong [cấu hình AI](docs/CAU_HINH_AI.md).
 File `.env.example` là mẫu; chương trình đọc biến môi trường, không tự nạp `.env`.
@@ -328,7 +332,58 @@ có đường gọi riêng. Trending mặc định tắt AI, không khôi phục
 Dashboard HTML xuất bằng `--web` vẫn là snapshot và chỉ lọc dữ liệu đã tải.
 Muốn lấy project mới trực tiếp từ nút Tìm kiếm, dùng chế độ `--serve`.
 
+### Dashboard V2.0
+
+| Khu vực | Cách dùng |
+|---|---|
+| Trending | Nhập tên repo, chọn README hoặc chủ đề. Để trống rồi bấm **Tải xu hướng** để xem Trending. Mở **Bộ lọc và công cụ** để lọc danh sách, xem lịch sử repo hoặc sửa watchlist. Biểu đồ sao trên thẻ mặc định thu gọn. |
+| AI Discovery (`/#discovery`) | Chọn **Tìm theo nhu cầu** trên Trending để chuyển từ khóa sang Discovery hoặc nhập câu hỏi trực tiếp. Nút hiện số nguồn và trạng thái AI mở phần nguồn, hồ sơ và cấu hình AI. Nhấn **Ctrl + Enter** hoặc **⌘ + Enter** để tìm. |
+| Nghiên cứu của tôi (`/#workspace`) | **Đã lưu** gộp bookmark và nguồn trên trình duyệt. Repo trùng URL chỉ hiện một lần. Lọc theo nơi lưu, tiến độ kiểm chứng hoặc tìm không dấu trong tên, mô tả, nhãn và ghi chú bookmark. Các mục **Báo cáo**, **Theo dõi**, **Lịch sử tìm** có đường dẫn riêng `/#reports`, `/#tracking`, `/#history`. |
+
+Mở thẳng Discovery hoặc thư viện sẽ bỏ qua lượt tải Trending ban đầu. Bạn có thể xem lại kết quả và lựa chọn so sánh Discovery khi đổi mục trong cùng trang. Hãy lưu bản nháp báo cáo trước khi tải lại. Các chức năng này dùng server cục bộ, không có trong bản HTML tĩnh.
+
+### Nghiên cứu theo dự án
+
+1. Mở **AI Discovery → ＋ Dự án mới**, đặt tên và điền hồ sơ công nghệ. Ví dụ, dùng `Unity, C#, Luna Playworks` cho dự án playable ads và `Python, Playwright` cho dự án kiểm thử web. Có thể để trống các trường ngoài tên.
+2. Thêm **Mục tiêu riêng** như “giảm dung lượng texture” và **Ràng buộc cần kiểm tra** như “HTML5 dưới 5 MB”. Mục tiêu giúp tìm lại kiến thức trên máy. Ràng buộc hiện cạnh gợi ý để bạn tự đối chiếu. Công cụ không tự xác minh điều kiện này.
+3. Chọn **Nghiên cứu của tôi → Báo cáo → ＋ Ghi chú mới** để ghi lại cách làm, hoặc [tạo báo cáo từ những nguồn đã chọn](#từ-kết-quả-tìm-kiếm-đến-kết-quả-thử). Khi mở báo cáo đã lưu, dùng **Chuyển tới → Chuyển báo cáo** để chuyển cả nguồn, phiên bản và kết quả thử sang dự án khác.
+4. Trong **AI Discovery**, nhập câu hỏi rồi chọn **Tìm trong dự án**. Để trống câu hỏi để dùng mục tiêu và hồ sơ công nghệ đã lưu. Bấm tên gợi ý để mở đúng báo cáo và nguồn. **Tìm giải pháp** cũng hiển thị gợi ý nếu có, đồng thời tìm trực tuyến ở những nguồn bạn chọn.
+5. Đổi dự án bằng danh sách trên cùng. **Hồ sơ** cho phép sửa hoặc **Lưu trữ** dự án. Thao tác này giữ dữ liệu và tạm dừng lịch tự động của dự án. Sau khi chọn **Đã lưu trữ → Khôi phục**, vào **Theo dõi** và nhấn **Tiếp tục** cho từng lịch cần bật lại.
+
+**Cách chọn gợi ý.** Hệ thống đối chiếu từ khóa Việt và Anh với trích đoạn nguồn, ghi chú và kết quả thử của dự án hiện tại. Khi đã nhập câu hỏi, mỗi gợi ý phải khớp ít nhất một từ khóa của câu hỏi. Với số từ khớp bằng nhau, kết quả đã kiểm chứng được ưu tiên. Tối đa 5 mục xuất hiện, mỗi nguồn chỉ hiện một lần. Xác nhận của bạn có thể ghi nhận cả lần thử thất bại. Ghi chú chung của báo cáo được tách khỏi kết quả của từng nguồn.
+
+**Dữ liệu và quyền riêng tư.** Tên dự án, mục tiêu và ràng buộc nằm trong SQLite trên máy chạy server. Nút **Tìm trong dự án** không gọi dịch vụ tìm kiếm, AI hay Ollama. Bỏ chọn **Dùng hồ sơ** để loại hồ sơ công nghệ khỏi gợi ý và truy vấn trực tuyến. Với dự án có tên, sửa hồ sơ trong tùy chọn tìm kiếm chỉ có hiệu lực trong phiên, còn **Hồ sơ** trên thanh dự án cập nhật bản lưu. Các lịch đã tạo giữ bản sao hồ sơ ban đầu. Mọi dự án dùng chung Bookmark Trending. Dự án giúp tổ chức dữ liệu trên một máy, không cung cấp phân quyền giữa người dùng.
+
+**Nâng cấp từ V1.4.** Dừng server cũ và sao lưu thư mục `data/`. Chạy bản mới với cùng `data/history.db`, trình duyệt và cổng. Lần mở đầu tiên bổ sung trường dự án trong SQLite. Báo cáo, lịch và dữ liệu trình duyệt cũ thuộc **Chung**. Tạo dự án mới không tự chuyển hoặc xóa dữ liệu. Giữ lại thư mục `data/` khi thay mã nguồn bằng bản ZIP.
+
+### Theo dõi truy vấn Discovery
+
+1. Trong **AI Discovery**, nhập mục tiêu, chọn nguồn và mức nghiên cứu rồi bấm **Theo dõi truy vấn**.
+2. Mặc định **Thủ công trên trình duyệt**. Khôi phục và chạy lại truy vấn để thấy URL mới. Các truy vấn từng lưu vẫn ở chế độ này. Muốn tạo lịch độc lập, chọn **Tạo lịch riêng** hoặc chọn chu kỳ 6 giờ, hằng ngày, hằng tuần rồi bấm **Bật lịch tự động**.
+3. Xem **Nghiên cứu của tôi → Theo dõi**. Server kiểm tra các lịch đến hạn khi khởi động và sau mỗi vòng chờ 30 giây. Bạn có thể đóng tab. Khi tắt `--serve`, lịch dừng và được kiểm tra lại khi mở server nếu đã đến hạn. Lịch quá hạn chạy một lượt, không chạy bù từng kỳ.
+4. Mỗi nguồn lấy lần đọc thành công đầu tiên làm mốc. **Thay đổi** cho biết URL mới và thay đổi trong tiêu đề, mô tả hoặc trích đoạn README. **Xem nguồn có thay đổi** mở các mục này để so sánh hoặc tạo báo cáo. **Đánh dấu đã đọc** chỉ áp dụng đến lượt thay đổi đang xem.
+5. **Tạm dừng** ngăn các lượt tự động tiếp theo. Lượt đang chạy có thể hoàn tất. **Kiểm tra ngay** dùng cùng cấu hình và cache, đồng thời tính lại hạn tiếp theo. **Xóa lịch** xóa cả lịch sử thay đổi của lịch đó. Báo cáo và bookmark vẫn được giữ.
+
+Lịch tự động lưu câu hỏi, mức nghiên cứu, nguồn, bản sao hồ sơ nếu dùng và kết quả trong `data/history.db`. Từ khóa được gửi tới các nguồn đã chọn trong GitHub, GitHub Issues, Playworks Docs, Stack Overflow và Hacker News. Việc kiểm tra dùng hạn mức nguồn và có thể dùng `GITHUB_TOKEN` trên server. Lịch không lưu khóa, không gọi AI, Brave, Tavily hoặc webhook. Tránh đưa bí mật vào câu hỏi và hồ sơ.
+
+Tối đa 20 lịch. Mỗi lịch theo dõi tối đa 40 kết quả mỗi lượt, nhớ 500 URL gần nhất và giữ 100 thay đổi gần nhất. URL mới nghĩa là mới trong phạm vi theo dõi. Thứ hạng, số sao, ngày cập nhật hoặc bản README hết hạn không tự tạo thông báo. Không có thông báo riêng về phát hành. Nếu một nguồn lỗi, bản lưu cũ có thể được hiển thị kèm cảnh báo. Các giới hạn tìm kiếm và TTL cache bên dưới vẫn áp dụng.
+
+### Đọc lịch sử repo
+
+Trong **Lịch sử**, chọn một repo để xem tối đa 10 lần ghi gần nhất. Các số liệu tính từ dữ liệu đã lưu trong `data/history.db` trên máy chạy server.
+
+| Chỉ số | Cách đọc |
+|---|---|
+| Lượt ghi (`times_seen`) | Mỗi lần phân tích lưu thành công thêm một bản ghi, kể cả khi dùng lại kết quả AI. Chỉ bản ghi đầu tiên của repo được gắn nhãn **Lần đầu ghi nhận**. |
+| Số ngày thấy trên Trending (`trending_days`) | Đếm ngày theo giờ máy chạy ứng dụng. Cùng ngày xem nhiều lần hoặc nhiều kỳ chỉ tính một ngày. GitHub Search và Hacker News không cộng vào đây. |
+| Sao gần nhất (`stars_total`) | Tổng sao GitHub đo được gần nhất. Dấu **—** nghĩa là chưa có số đo. Giá trị **0** nghĩa là đã đo được 0 sao. |
+| Thay đổi từ đầu (`star_delta`) | Tổng sao GitHub gần nhất trừ tổng đầu tiên, xếp theo thời điểm rồi ID bản ghi. Với 100 → 80 → 110 sao, cột này lần lượt hiện 0, −20 và +10. |
+
+**Hacker News** có các trường riêng `hn_points`, `hn_comments` và `hn_url`. Trong JSON, `stars_total` và `stars_since` của nguồn này là `null`. Lịch sử bỏ qua cả các điểm HN từng lưu trong cột sao ở phiên bản cũ. GitHub Search có tổng sao và có thể có dữ liệu `growth` riêng, còn `stars_since` dành cho GitHub Trending.
+
 ### Nhật ký AI
+
+Khi bật AI cho danh sách, nhãn **AI cache** cho biết thời điểm tạo bản phân tích được dùng lại. Repo vẫn được ghi vào lịch sử với số liệu và watchlist của lượt hiện tại. Khi tắt AI cho danh sách, dashboard dùng heuristic. Xem [cách làm mới cache AI](docs/CAU_HINH_AI.md).
 
 Mở **Nhật ký AI** trên dashboard và bấm **Làm mới** để xem tổng lượt thử gọi mô hình cùng 100 mục gần nhất kể từ khi khởi động server. Mỗi mục ghi thời điểm, tác vụ, provider, tên miền ban đầu và trạng thái. **Đã nhận JSON** chỉ xác nhận phản hồi đọc được, không xác nhận chất lượng phân tích hay chi phí. Nhật ký nằm trong RAM, không chứa khóa, câu hỏi hoặc câu trả lời. Không tính kết quả cache, API tìm kiếm nguồn, embedding Ollama, CLI, lịch chạy hay OpenCode.
 
@@ -337,23 +392,36 @@ Mở **Nhật ký AI** trên dashboard và bấm **Làm mới** để xem tổng
 Chạy `python gh_trending.py --serve` rồi chọn **AI Discovery** hoặc mở `/#discovery` trên server vừa chạy. Nhập mục tiêu bằng tiếng Việt, ví dụ “Tìm công cụ tối ưu texture khi xuất playable ads bằng Unity và Luna”. Bạn có thể lưu hồ sơ “Unity, Luna Playworks, C#” để rút ngắn các truy vấn sau.
 
 - Chọn GitHub, GitHub Issues, Stack Overflow, Hacker News, tài liệu Playworks hoặc Web. Kho tài liệu trực tiếp dùng các trang Playworks chọn lọc. Web dùng Brave Search, cần biến môi trường `BRAVE_SEARCH_API_KEY`. `GITHUB_TOKEN` giúp tăng hạn mức GitHub. Nguồn bị giới hạn sẽ có cảnh báo; danh sách vẫn giữ các nguồn thành công.
-- Chế độ Nhanh / Chuyên sâu / Toàn diện giới hạn lần lượt 30 / 100 / 300 ứng viên, đọc tối đa 3 / 6 / 12 README và trả về tối đa 40 kết quả. Kết quả tìm kiếm công khai được lưu trong bộ nhớ tối đa 15 phút, bài Playworks tối đa 1 giờ. README dùng cache sẵn có.
+- Truy vấn đầu tiên lấy từ câu hỏi hiện tại. Với câu hỏi về Playwright và Python, bạn có thể giữ nguyên hồ sơ Unity/Luna. Khi câu hỏi liên quan đến texture hoặc playable ads, hồ sơ có thể gợi ý truy vấn Playworks và giúp xếp hạng. Chỉ câu hỏi nêu rõ bối cảnh Luna/Playworks mới yêu cầu nguồn có dấu hiệu liên quan đến công nghệ này.
+- Chế độ Nhanh / Chuyên sâu / Toàn diện xét tối đa 30 / 100 / 300 ứng viên và trả về tối đa 40 kết quả. Discovery đọc README còn hạn trên đĩa cho mọi repo GitHub trong tập này trước khi lọc. Mỗi chế độ thử tải README cho tối đa 3 / 6 / 12 repo khác, dành 1 / 2 / 4 lượt cho repo chưa có bằng chứng phù hợp nếu có. Mỗi lượt có thể thử nhiều đường dẫn README.
+- Phần tóm tắt cho biết số bản lưu còn hạn, số repo đã thử tải và số kết quả chỉ khớp qua README. Mở **Trích README** hoặc **Chỉ khớp trong README** để xem đoạn hỗ trợ. Bản hết hạn giúp ưu tiên tải lại và chỉ được hiển thị khi tải mới thất bại, kèm nhãn hết hạn. Cache tìm kiếm công khai giữ tối đa 15 phút, bài Playworks tối đa 1 giờ. TTL của README mặc định là 24 giờ.
 - Discovery mặc định tắt AI kể cả khi Trending chạy với `--ai`. Chọn DeepSeek, OpenAI hoặc Gemini và nhập khóa cho từng thao tác hoặc chủ động chọn dùng khóa môi trường tương ứng (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`). Discovery chỉ dùng URL chính thức của ba dịch vụ này, bỏ qua URL môi trường. Custom cần khóa nhập riêng và URL HTTPS nằm trong `DISCOVERY_ALLOWED_BASES` (danh sách URL gốc cách nhau bằng dấu phẩy, mặc định trống).
 - Mỗi lần tìm có dùng AI cần xác nhận tối đa hai lượt gọi có thể tính phí. Thiếu khóa sẽ dừng thao tác; chọn **Tắt AI** để tìm bằng từ khóa. Nếu AI gặp lỗi khi xử lý, Discovery có thể dùng kết quả cục bộ. Discovery không lưu khóa trong trình duyệt. Mỗi lần thử gọi AI ghi thời điểm, provider và tên miền vào terminal, không ghi khóa hoặc nội dung.
 - Từ khóa có thể chứa một phần hồ sơ và được gửi đến các nguồn đã chọn. AI nhận mô tả, hồ sơ nếu bật và các trích đoạn công khai. Không nhập bí mật. Điểm phù hợp là ước tính từ nội dung, không chứng nhận khả năng chạy trong dự án.
-- Hồ sơ, 20 truy vấn gần nhất, mục đã lưu và danh sách theo dõi nằm trong `localStorage` theo trình duyệt và cổng server. Chọn **Đang theo dõi** rồi chạy lại truy vấn để đánh dấu URL mới. **Trending theo hồ sơ** lọc các dự án Trending đang tải trên dashboard. Không tự chạy tìm kiếm nền hay tự trừ phí AI.
+- Trình duyệt ghi nhớ dự án đang chọn, hồ sơ **Chung** và dữ liệu từng dự án trong `localStorage` theo cổng server. Mỗi dự án có 20 truy vấn gần nhất, các mục **Lưu trên trình duyệt** và danh sách theo dõi thủ công riêng. Hồ sơ dự án có tên, Bookmark Trending, báo cáo và lịch tự động nằm trong SQLite. **Trending theo hồ sơ** lọc các dự án Trending đã tải trên dashboard.
 - Có thể chọn thêm Tavily nếu server có `TAVILY_API_KEY`. Brave và Tavily có thể tính phí theo truy vấn.
 
-**Tạo báo cáo** dùng các mục đã chọn để so sánh hoặc tối đa 12 kết quả đầu đang hiển thị. Khi bật AI, thao tác này gửi mục tiêu và các nguồn đã chọn cho nhà cung cấp thêm một lần. Nếu AI không trả về nhận định có mã nguồn hợp lệ, dashboard dùng trích đoạn cục bộ. Hãy đối chiếu nội dung với các liên kết `[S1]`, `[S2]` trước khi áp dụng.
+Chạy `python scripts/benchmark_discovery.py` để [đánh giá thứ hạng Discovery ngoại tuyến](docs/DISCOVERY_BENCHMARK.md) trên 20 câu hỏi Việt và Anh. Bộ đo dùng ứng viên cố định và cache tạm, không cần API key.
 
-Bạn có thể sửa bản nháp Markdown rồi chọn **Lưu báo cáo**. Báo cáo được lưu vào SQLite cùng cơ sở dữ liệu lịch sử trên máy chạy server. Mở **Thư viện báo cáo**, nhấn **Tìm báo cáo** với ô trống để xem 50 mục gần nhất hoặc nhập từ khóa không dấu. Chọn một mục để sửa hoặc xóa. Nếu đặt `DISCOVERY_EMBED_MODEL` thành tên mô hình đã cài trong Ollama, server gửi nội dung và từ khóa tới Ollama cục bộ ở `127.0.0.1:11434` để hỗ trợ tìm theo ngữ nghĩa.
+#### Từ kết quả tìm kiếm đến kết quả thử
+
+1. Trên thẻ GitHub, chọn **Thêm vào Bookmark** để lưu chung với Trending. Trong **Nghiên cứu của tôi → Đã lưu**, chọn bộ lọc **Bookmark Trending** để mở các repo đã lưu. Bạn vẫn có thể lưu riêng các bài viết và repo trên trình duyệt.
+2. Đánh dấu 2–3 mục rồi bấm **So sánh** để đọc mô tả, README, từ khóa khớp và giới hạn tương thích cạnh nhau. Trường thiếu dữ liệu được ghi rõ.
+3. Bấm **Tạo báo cáo**. Khi chưa chọn mục, dashboard lấy tối đa 12 kết quả đang hiển thị. Bấm `[S1]`, `[S2]` trong bản đọc để xem trích đoạn đã lưu và liên kết gốc. Chọn **Sửa Markdown** nếu cần biên tập.
+4. Chọn từng nguồn trong **Kết quả thử của bạn**, nhập phiên bản và ghi lại cách thử, kết quả đo. Chỉ đánh dấu **Tôi đã kiểm chứng kết quả này** sau khi kiểm tra. Khi đổi phiên bản hoặc ghi chú, giao diện bỏ dấu xác nhận để bạn kiểm tra lại. Có thể lưu ghi chú chung cho cả báo cáo.
+5. Bấm **Lưu báo cáo và kết quả thử**. Sau khi mở lại server, dùng **Báo cáo liên quan** trong Discovery, **Báo cáo** trên thẻ Trending hoặc **Tìm báo cáo** trong thư viện. **Mở lại các nguồn** khôi phục trích đoạn đã lưu để so sánh, không tải lại GitHub.
+
+Khi bạn bật AI và xác nhận tạo báo cáo, dashboard gửi mục tiêu, tiêu đề và trích đoạn của các nguồn đã chọn cho nhà cung cấp một lần. AI chọn trích đoạn nguyên văn. Nếu mã nguồn sai hoặc văn bản khác đoạn đã cung cấp, hệ thống dùng trích đoạn cục bộ cho nguồn đó. Các suy luận AI trên thẻ tìm kiếm vẫn cần kiểm tra. Phiên bản, ghi chú thử và trạng thái xác nhận được lưu riêng, không đưa vào yêu cầu tạo báo cáo. Báo cáo cũ giữ nội dung và ghi chú đã lưu, có thể thiếu bản chụp nguồn.
+
+Mở **Nghiên cứu của tôi → Báo cáo** để xem 50 mục gần nhất hoặc nhập từ khóa không dấu. Chọn một mục để sửa hoặc xóa. Nếu đặt `DISCOVERY_EMBED_MODEL` thành tên mô hình đã cài trong Ollama, server gửi nội dung và từ khóa tới Ollama cục bộ ở `127.0.0.1:11434` để hỗ trợ tìm theo ngữ nghĩa.
 
 ### Phạm vi tìm kiếm từ khóa
 
 Chọn **Tìm kiếm theo**:
 
 - **Tên project**: tìm trong tên repository (`in:name`), mặc định.
-- **Từ khóa bên trong project (README)**: tìm trong nội dung README (`in:readme`),
+- **Chủ đề / Tag** dùng bộ lọc `topic:` của GitHub.
+- **Nội dung README** tìm trong README (`in:readme`),
   phù hợp để tìm chức năng hoặc công nghệ dù tên repo không chứa từ khóa đó.
 
 Phạm vi nội dung hiện là README được GitHub lập chỉ mục, chưa tìm toàn bộ source

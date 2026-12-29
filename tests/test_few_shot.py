@@ -1,9 +1,6 @@
 """Unit tests for Dynamic Few-Shot Learning & Grounded Self-Critique."""
 
 import json
-import os
-import sqlite3
-import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
 
@@ -20,20 +17,12 @@ from src.grounding import (
     sanitize_and_ground_analysis,
     soften_hype_phrases,
 )
-from src.history_db import get_connection, save_snapshot, set_repo_feedback
+from src.history_db import save_snapshot, set_repo_feedback
 from src.scraper import TrendingRepo
+from tests.storage import IsolatedStorageTestCase
 
 
-class TestDynamicFewShotAndGrounding(unittest.TestCase):
-
-    def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
-        self.db_path = os.path.join(self.temp_dir.name, "test_few_shot.db")
-        conn = get_connection(self.db_path)
-        conn.close()
-
-    def tearDown(self):
-        self.temp_dir.cleanup()
+class TestDynamicFewShotAndGrounding(IsolatedStorageTestCase):
 
     def test_curated_exemplar_fallback(self):
         # Audio / Speech category
@@ -144,6 +133,7 @@ class TestDynamicFewShotAndGrounding(unittest.TestCase):
             description="Grounded tool",
             category="AI",
             core_purpose="Công cụ quản lý bộ nhớ cho agent.",
+            data_sources=[{"id": "S1", "title": "README"}],
             key_features=["Cơ chế sandbox [S1]"],
             how_it_works=["Luồng dữ liệu qua kernel filter [S1]."],
             limitations=["Chưa kiểm thử độc lập hiệu năng [S1]."],

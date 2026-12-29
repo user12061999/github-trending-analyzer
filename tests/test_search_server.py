@@ -11,9 +11,10 @@ from src.search_server import search_github, search_and_analyze, find_similar_re
 from src.analyzer import RepoAnalysis, analyze_repository
 from src.scraper import TrendingRepo
 from src.html_dashboard import generate_html_dashboard
+from tests.storage import IsolatedStorageTestCase
 
 
-class TestGitHubSearch(unittest.TestCase):
+class TestGitHubSearch(IsolatedStorageTestCase):
     @patch.dict(os.environ, {'OPENAI_API_KEY': 'test-only', 'OPENAI_BASE_URL': 'https://unused.example',
                              'TRENDING_ALLOWED_BASES': ''})
     @patch('src.repo_chat.ask_repo', return_value={})
@@ -91,18 +92,24 @@ class TestGitHubSearch(unittest.TestCase):
         with self.assertRaises(ValueError): search_github('voice', language='\nBad')
         with self.assertRaises(ValueError): search_and_analyze({'query': 'voice', 'deep': 'yes'})
 
-    @patch('src.search_server.analyze_repository')
+    @patch('src.analyzer._load_metadata', new=lambda *args, **kwargs: None)
+    @patch('src.analyzer.fetch_repo_readme', new=lambda *args, **kwargs: None)
+    @patch('src.research.request_text', new=lambda *args, **kwargs: '{}')
+    @patch('src.search_server.analyze_repository', wraps=analyze_repository)
     @patch('src.search_server.search_github')
     @patch('src.search_server.get_star_growth')
     def test_search_result_is_not_marked_trending(self, growth, search, analyze):
         growth.return_value = {'daily': 3, 'weekly': 20, 'monthly': 70}
-        search.return_value = [object()], 1, False
-        analyze.return_value = RepoAnalysis('t/r','t','r','https://github.com/t/r','Rust','1','0','search','tool','CLI','tool',velocity_badge='Breakout')
+        search.return_value = [TrendingRepo('t/r', 't', 'r', 'https://github.com/t/r',
+                                           'tool', 'Rust', '#fff', '1000', '0', '300', 'search')], 1, False
         output = search_and_analyze({'query': 'tool', 'limit': 1, 'deep': True, 'scope': 'content'})
         search.assert_called_once_with('tool', 1, 'all', '', 'best-match', scope='content')
         self.assertEqual(output['scope'], 'content')
         self.assertEqual(output['results'][0]['velocity_badge'], '')
         self.assertIn('GitHub Search', output['results'][0]['why_trending'])
+        self.assertIsNone(output['results'][0]['stars_since'])
+        from src.history_db import get_repo_trajectory
+        self.assertIsNone(get_repo_trajectory('t/r')['snapshots'][0]['stars_since'])
         self.assertTrue(analyze.call_args.kwargs['deep'])
         growth.assert_called_once_with('t', 'r')
         self.assertEqual(output['results'][0]['growth']['weekly'], 20)
@@ -195,17 +202,14 @@ class TestGitHubSearch(unittest.TestCase):
         self.assertIn('toggleCardStarHistory', html)
         self.assertIn('toggleAllStarCharts', html)
 
+    @patch('src.analyzer._load_metadata', new=lambda *args, **kwargs: None)
+    @patch('src.analyzer.fetch_repo_readme', new=lambda *args, **kwargs: None)
     @patch('src.search_server.get_hn_trending_repos')
-    @patch('src.search_server.analyze_repository')
-    def test_search_and_analyze_with_hn_source(self, mock_analyze, mock_hn):
-        mock_repo = TrendingRepo('deepseek-ai/DeepInfer', 'deepseek-ai', 'DeepInfer', 'https://github.com/deepseek-ai/DeepInfer', 'DeepSeek inference', 'Python', '#fff', '▲ 2000', '💬 800', '2000', 'hn_weekly')
-        mock_repo.hn_points = 2000
-        mock_repo.hn_comments = 800
-        mock_repo.hn_url = 'https://news.ycombinator.com/item?id=123'
-        mock_hn.return_value = [mock_repo]
-
-        mock_analysis = RepoAnalysis('deepseek-ai/DeepInfer', 'deepseek-ai', 'DeepInfer', 'https://github.com/deepseek-ai/DeepInfer', 'Python', '▲ 2000', '2000', 'hn_weekly', 'DeepSeek inference', 'AI', 'Inference framework')
-        mock_analyze.return_value = mock_analysis
+    def test_search_and_analyze_with_hn_source(self, mock_hn):
+        mock_hn.return_value = [TrendingRepo(
+            'deepseek-ai/DeepInfer', 'deepseek-ai', 'DeepInfer', 'https://github.com/deepseek-ai/DeepInfer',
+            'DeepSeek inference', 'Python', '#fff', None, None, None, 'hn_weekly',
+            hn_points=2000, hn_comments=800, hn_url='https://news.ycombinator.com/item?id=123')]
 
         data = search_and_analyze({'source': 'hn', 'timeframe': 'weekly', 'limit': 1})
         self.assertEqual(data['source'], 'hn')
@@ -214,6 +218,12 @@ class TestGitHubSearch(unittest.TestCase):
         self.assertEqual(data['results'][0]['velocity_badge'], '📰 Hacker News Trend')
         self.assertIn('Hacker News', data['results'][0]['why_trending'])
         self.assertEqual(data['results'][0]['hn_points'], 2000)
+        self.assertIsNone(data['results'][0]['stars_since'])
+        self.assertIsNone(data['results'][0]['stars_total'])
+        from src.history_db import get_repo_trajectory
+        snapshot = get_repo_trajectory('deepseek-ai/DeepInfer')['snapshots'][0]
+        self.assertEqual(snapshot['hn_points'], 2000)
+        self.assertIsNone(snapshot['stars_total'])
 
     @patch('src.search_server.search_github')
     def test_find_similar_repositories_by_topics(self, mock_search):

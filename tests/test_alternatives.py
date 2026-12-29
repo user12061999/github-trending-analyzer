@@ -6,9 +6,10 @@ from src.alternatives import (
     detect_commercial_alternative,
     get_alternative_description,
 )
+from tests.storage import IsolatedStorageTestCase
 
 
-class TestAlternatives(unittest.TestCase):
+class TestAlternatives(IsolatedStorageTestCase):
 
     def test_detect_known_target_in_description(self):
         desc = "VoiceStudio is the open-source, fully-local ElevenLabs alternative for voice cloning."

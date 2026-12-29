@@ -12,6 +12,7 @@ from src.analyzer import (
 )
 from src.fetcher import extract_release_highlights, fetch_repo_release, calculate_pulse_status, fetch_repo_community_pulse
 from src.scraper import TrendingRepo
+from tests.storage import IsolatedStorageTestCase
 
 SAMPLE_README = """
 # Awesome AI Agent Framework
@@ -33,7 +34,7 @@ Run `pip install awesome-agent` to begin.
 """
 
 
-class TestAnalyzerEngine(unittest.TestCase):
+class TestAnalyzerEngine(IsolatedStorageTestCase):
 
     def test_detect_category(self):
         cat1 = detect_category("Autonomous LLM agent and prompt chaining framework", "Python")

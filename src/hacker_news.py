@@ -123,16 +123,14 @@ def get_hn_trending_repos(
             description=parsed["title"] or f"Trending repository on Hacker News ({parsed['name']})",
             language="Unknown",
             language_color="#8b949e",
-            stars_total=f"▲ {parsed['points']}",
-            forks_total=f"💬 {parsed['comments']}",
-            stars_since=str(parsed["points"]),
+            stars_total=None,
+            forks_total=None,
+            stars_since=None,
             timeframe=f"hn_{timeframe}",
-            built_by=[],
+            hn_points=parsed["points"],
+            hn_comments=parsed["comments"],
+            hn_url=parsed["hn_url"],
         )
-        # Attach HN metadata for rich display
-        repo_obj.hn_points = parsed["points"]
-        repo_obj.hn_comments = parsed["comments"]
-        repo_obj.hn_url = parsed["hn_url"]
         repo_obj.hn_title = parsed["title"]
 
         repos.append(repo_obj)

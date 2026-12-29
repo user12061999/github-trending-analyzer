@@ -146,7 +146,7 @@ def parse_arguments():
     parser.add_argument(
         "--refresh-cache",
         action="store_true",
-        help="Tải lại README thay vì dùng cache còn hạn; vẫn gắn nhãn nếu phải fallback cache cũ",
+        help="Tải lại README, release và hoạt động cộng đồng. Khi chạy dashboard, bỏ qua cache phân tích AI.",
     )
     parser.add_argument(
         "--watchlist", "-w",

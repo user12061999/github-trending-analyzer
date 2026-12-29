@@ -11,21 +11,19 @@ import re
 from typing import List, Optional, Tuple
 
 
+def measured_star_count(val: Optional[str]) -> Optional[int]:
+    """Keep missing or malformed measurements distinct from an observed zero."""
+    clean = str(val).strip().replace(",", "").replace(" ", "").lower()
+    match = re.fullmatch(r"\+?(\d+(?:\.\d+)?)([km]?)", clean)
+    if not match:
+        return None
+    count = float(match[1]) * {"": 1, "k": 1000, "m": 1000000}[match[2]]
+    return int(count) if count < 2**63 else None
+
+
 def parse_star_count(val: Optional[str]) -> int:
-    """Parse star string like '12,450', '3.5k', '1.2M' into integer."""
-    if not val:
-        return 0
-    clean = str(val).strip().replace(",", "").replace("+", "").replace(" ", "")
-    if not clean:
-        return 0
-    try:
-        if clean.lower().endswith("k"):
-            return int(float(clean[:-1]) * 1000)
-        if clean.lower().endswith("m"):
-            return int(float(clean[:-1]) * 1000000)
-        return int(float(clean))
-    except (ValueError, TypeError):
-        return 0
+    """Use zero as the fallback for sorting and velocity calculations."""
+    return measured_star_count(val) or 0
 
 
 def calculate_velocity(
@@ -44,7 +42,7 @@ def calculate_velocity(
     period_days = {"daily": 1, "weekly": 7, "monthly": 30}.get(timeframe, 1)
     period_name = {"daily": "ngày", "weekly": "tuần", "monthly": "tháng"}.get(timeframe, "kỳ")
 
-    if total <= 0:
+    if total <= 0 or stars_since_str in (None, ""):
         return 0.0, "⚪ CHƯA ĐỦ DỮ LIỆU", "⚪ Chưa đủ dữ liệu tăng trưởng"
 
     stars_per_day = round(since / period_days, 2)

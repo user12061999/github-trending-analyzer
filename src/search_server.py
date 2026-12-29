@@ -12,7 +12,8 @@ from contextvars import copy_context
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from src.ai_activity import Activity
-from src.analyzer import AIProviderError, analyze_repository, resolve_ai_provider
+from src.analyzer import (AIProviderError, ai_cache_scope, analyze_repository,
+                          resolve_ai_provider, restore_cached_analysis)
 from src.html_dashboard import generate_html_dashboard
 from src.scraper import TrendingRepo, get_ssl_context, get_trending_repos
 from src.maturity import parse_star_count
@@ -74,9 +75,10 @@ def search_github(query, limit=10, mode='all', language='', sort='best-match', s
         if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', name):
             continue
         owner, repo_name = name.split('/')
+        stars = item.get('stargazers_count')
         repo_obj = TrendingRepo(name, owner, repo_name, f'https://github.com/{name}', item.get('description') or '',
-                                  item.get('language') or 'Unknown', '#8b949e', str(item.get('stargazers_count', 0)),
-                                  str(item.get('forks_count', 0)), '0', 'search')
+                                item.get('language') or 'Unknown', '#8b949e', str(stars) if stars is not None else None,
+                                str(item.get('forks_count', 0)), None, 'search')
         repo_obj.topics = item.get('topics', [])
         repos.append(repo_obj)
     return repos, int(data.get('total_count', 0)), bool(data.get('incomplete_results', False))
@@ -195,7 +197,19 @@ def discover_projects(payload, use_ai=False, provider=None, model=None):
     if not isinstance(payload, dict):
         raise ValueError('Dữ liệu Discovery không hợp lệ.')
     action = payload.get('action', 'search')
-    if action in ('save', 'delete', 'list'):
+    if action in ('project_list', 'project_save', 'project_archive'):
+        return discovery_workspace.projects(action, payload)
+    if action == 'recommend':
+        from src.discovery_recommendations import recommend
+        return recommend(payload)
+    if action == 'overview':
+        return discovery_workspace.overview(discovery_workspace.project_id(payload))
+    if isinstance(action, str) and action.startswith('track_'):
+        from src import discovery_tracking
+        return discovery_tracking.handle(payload)
+    if action == 'bookmark':
+        return discovery_workspace.bookmark(payload)
+    if action in ('save', 'delete', 'list', 'get', 'move'):
         return discovery_workspace.library(action, payload)
     if action not in ('search', 'report'):
         raise ValueError('Thao tác Discovery không hợp lệ.')
@@ -246,62 +260,27 @@ def search_and_analyze(payload, use_ai=False, model=None, watchlist=None, refres
         trending = False
         repos, total, incomplete = search_github(query, limit, payload.get('mode', 'all'), language, sort, scope=scope)
 
-    def _restore_cached_ai_if_valid(repo):
-        if not prefer_ai_cache or payload.get('ai_provider') == 'heuristic' or payload.get('deep', False):
-            return None
-        try:
-            from src.history_db import get_cached_ai_analysis
-            cached = get_cached_ai_analysis(
-                repo.name,
-                provider=req_provider if req_use_ai else None,
-                model=req_model if req_use_ai else None,
-            )
-            if cached:
-                cached['stars_total'] = repo.stars_total
-                cached['stars_since'] = repo.stars_since
-                cached['timeframe'] = repo.timeframe
-                return cached
-        except Exception:
-            pass
-        return None
+    ai_kwargs = _build_ai_kwargs(req_provider, req_api_key, req_base_url)
+    reuse_ai = prefer_ai_cache and req_use_ai and not (refresh_cache or payload.get('deep'))
+    if reuse_ai:
+        from src.history_db import get_cached_ai_analysis
+        cache_provider, _, cache_model = resolve_ai_provider(model=req_model, **ai_kwargs)
+        scope_id = ai_cache_scope(cache_provider, req_base_url)
+        # Old rows have no URL identifier. Only trust them for a built-in default endpoint.
+        legacy_scope = (ai_cache_scope(cache_provider, DASHBOARD_PROVIDERS[cache_provider][1])
+                        if cache_provider in DASHBOARD_PROVIDERS else None)
 
     def analyze(repo):
-        cached_data = _restore_cached_ai_if_valid(repo)
-        if cached_data:
-            if source == 'hn':
-                hn_pts = getattr(repo, 'hn_points', repo.stars_since)
-                hn_cmts = getattr(repo, 'hn_comments', 0)
-                cached_data['velocity_badge'] = '📰 Hacker News Trend'
-                cached_data['hn_url'] = getattr(repo, 'hn_url', '')
-                cached_data['hn_comments'] = hn_cmts
-                cached_data['hn_points'] = hn_pts
-            elif not trending:
-                cached_data['velocity_score'] = 0
-                cached_data['velocity_badge'] = ''
-                cached_data['velocity_label'] = ''
-                if not cached_data.get('growth'):
-                    cached_data['growth'] = get_star_growth(repo.owner, repo.repo)
-            return cached_data
-
-        ai_kwargs = _build_ai_kwargs(req_provider, req_api_key, req_base_url)
-        result = analyze_repository(repo, deep=payload.get('deep', False), use_ai=req_use_ai, model=req_model,
-                                    watchlist=watchlist, refresh_cache=refresh_cache, **ai_kwargs)
-        if source == 'hn':
-            hn_pts = getattr(repo, 'hn_points', repo.stars_since)
-            hn_cmts = getattr(repo, 'hn_comments', 0)
-            result.velocity_badge = '📰 Hacker News Trend'
-            result.why_trending = f'Thảo luận sôi nổi trên Hacker News: ▲ {hn_pts} điểm · {hn_cmts} thảo luận.'
-            data = result.to_dict()
-            data['hn_url'] = getattr(repo, 'hn_url', '')
-            data['hn_comments'] = hn_cmts
-            data['hn_points'] = hn_pts
-            return data
-        if not trending:
-            result.velocity_score = 0
-            result.velocity_badge = result.velocity_label = ''
-            result.why_trending = 'Kết quả GitHub Search theo truy vấn; không phải dữ liệu GitHub Trending.'
+        result = None
+        if reuse_ai:
+            cached = get_cached_ai_analysis(repo.name, provider=cache_provider, model=cache_model)
+            if cached and cached.get('cache_scope', legacy_scope) == scope_id:
+                result = restore_cached_analysis(repo, cached, watchlist)
+        if result is None:
+            result = analyze_repository(repo, deep=payload.get('deep', False), use_ai=req_use_ai, model=req_model,
+                                        watchlist=watchlist, refresh_cache=refresh_cache, **ai_kwargs)
         data = result.to_dict()
-        if not trending:
+        if source == 'github' and not trending:
             data['growth'] = get_star_growth(result.owner, result.repo)
         return data
 
@@ -324,8 +303,11 @@ def analyze_single_repo(payload, default_model=None, watchlist=None, default_pro
     owner, repo_name = full_name.split('/', 1)
 
     timeframe = payload.get('timeframe', 'daily')
-    if timeframe not in ('daily', 'weekly', 'monthly', 'search'):
+    if timeframe not in ('daily', 'weekly', 'monthly', 'search', 'hn_daily', 'hn_weekly', 'hn_monthly'):
         timeframe = 'daily'
+    if payload.get('hn_points') is not None and not timeframe.startswith('hn_'):
+        timeframe = 'hn_' + (timeframe if timeframe != 'search' else 'daily')
+    is_hn = timeframe.startswith('hn_')
 
     repo_obj = TrendingRepo(
         name=full_name,
@@ -335,9 +317,12 @@ def analyze_single_repo(payload, default_model=None, watchlist=None, default_pro
         description=str(payload.get('description') or '')[:1000],
         language=str(payload.get('language') or 'Unknown')[:40],
         language_color='#8b949e',
-        stars_total=str(payload.get('stars_total') or '0'),
-        forks_total=str(payload.get('forks_total') or '0'),
-        stars_since=str(payload.get('stars_since') or '0'),
+        stars_total=str(payload['stars_total']) if payload.get('stars_total') is not None else None,
+        forks_total=None if is_hn else str(payload.get('forks_total') or '0'),
+        stars_since=str(payload['stars_since']) if payload.get('stars_since') is not None else None,
+        hn_points=int(payload.get('hn_points') or 0) if is_hn else None,
+        hn_comments=int(payload.get('hn_comments') or 0) if is_hn else None,
+        hn_url=str(payload.get('hn_url') or '') if is_hn else '',
         timeframe=timeframe,
         topics=[t for t in (payload.get('topics') or []) if isinstance(t, str)][:15],
     )
@@ -383,18 +368,8 @@ def analyze_single_repo(payload, default_model=None, watchlist=None, default_pro
         raise RuntimeError(f'{resolved_provider.upper()} AI không phản hồi hoặc dữ liệu trả về không hợp lệ.')
 
     data = result.to_dict()
-    if payload.get('hn_points') is not None or payload.get('hn_comments') is not None:
-        hn_pts = payload.get('hn_points', repo_obj.stars_since)
-        hn_cmts = payload.get('hn_comments', 0)
-        data['velocity_badge'] = '📰 Hacker News Trend'
-        data['hn_url'] = payload.get('hn_url', '')
-        data['hn_comments'] = hn_cmts
-        data['hn_points'] = hn_pts
-    elif timeframe == 'search':
-        data['velocity_score'] = 0
-        data['velocity_badge'] = ''
-        data['velocity_label'] = ''
-        data['growth'] = payload.get('growth') or get_star_growth(owner, repo_name)
+    if timeframe == 'search':
+        data['growth'] = get_star_growth(owner, repo_name)
     return {'status': 'success', 'result': data}
 
 
@@ -483,7 +458,7 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, prov
             self.end_headers()
             try:
                 self.wfile.write(content)
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
 
         def allowed(self):
@@ -687,8 +662,7 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, prov
 
             if self.path not in ('/api/search', '/api/discover'):
                 self.send(404, {'error': 'Không tìm thấy.'}); return
-            if not slots.acquire(blocking=False):
-                self.send(429, {'error': 'Server đang phân tích. Hãy đợi lượt hiện tại hoàn thành.'}); return
+            acquired = False
             try:
                 length = int(self.headers.get('Content-Length', '0'))
                 discovery = self.path == '/api/discover'
@@ -698,6 +672,16 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, prov
                 if discovery:
                     if length > 16384 and isinstance(payload, dict) and payload.get('action') not in ('save', 'report'):
                         raise ValueError('Dữ liệu tìm kiếm quá lớn.')
+                    # Local navigation and schedule controls must remain available during searches.
+                    if isinstance(payload, dict) and payload.get('action') in (
+                            'overview', 'get', 'move', 'recommend', 'project_list', 'project_save', 'project_archive',
+                            'track_list', 'track_get', 'track_add', 'track_delete', 'track_pause', 'track_read'):
+                        self.send(200, discover_projects(payload))
+                        return
+                acquired = slots.acquire(blocking=False)
+                if not acquired:
+                    self.send(429, {'error': 'Server đang phân tích. Hãy đợi lượt hiện tại hoàn thành.'}); return
+                if discovery:
                     report = isinstance(payload, dict) and payload.get('action') == 'report'
                     with activity.track('Discovery · báo cáo' if report else 'Discovery · tìm kiếm'):
                         self.send(200, discover_projects(payload))
@@ -711,19 +695,26 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, prov
             except Exception:
                 self.send(502, {'error': 'Không tải hoặc phân tích được dữ liệu GitHub. Kiểm tra kết nối rồi thử lại.'})
             finally:
-                slots.release()
+                if acquired:
+                    slots.release()
     return Handler
 
 
 def serve_dashboard(port=8766, use_ai=False, model=None, deep=False, open_browser=True, refresh_cache=False, provider=None):
+    from src import discovery_tracking
     server = ThreadingHTTPServer(('127.0.0.1', port), make_handler(use_ai, model, deep, refresh_cache, provider=provider))
     url = f'http://127.0.0.1:{server.server_port}/'
     print(f'Dashboard tìm kiếm GitHub: {url}\nNhấn Ctrl+C để dừng server.', flush=True)
     if open_browser:
         webbrowser.open(url)
+    stop = threading.Event()
+    tracker = threading.Thread(target=discovery_tracking.worker, args=(stop,), daemon=True)
+    tracker.start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        stop.set()
         server.server_close()
+        tracker.join(timeout=1)

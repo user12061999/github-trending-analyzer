@@ -1,8 +1,7 @@
 """Heuristic review of analysis structure, citation markers, and promotional terms.
 
-Counts source markers, checks for limitations and evaluation examples, and softens
-some hype phrases. Scores do not verify source IDs or whether claims follow from
-source content, and are not calibrated measures of factual accuracy.
+Checks reference IDs against supplied sources, limitations, examples and hype.
+Matching an ID does not establish whether a claim follows from its source.
 """
 
 import re
@@ -20,8 +19,7 @@ HYPE_PATTERNS = [
     (re.compile(r"\b(best in the world|unbeatable|flawless 100%)\b", re.IGNORECASE), "top-tier open source solution"),
 ]
 
-# Pattern detecting source citations e.g. [S1], [S2], [README], [docs/...]
-CITATION_PATTERN = re.compile(r"\[(S\d+|README|docs\/|how-it-works|install|quickstart|features|feature-catalog|architecture)[^\]]*\]", re.IGNORECASE)
+CITATION_PATTERN = re.compile(r"\[([SGA]\d+)\]", re.IGNORECASE)
 
 
 def detect_hype_terms(text: str) -> List[str]:
@@ -48,13 +46,27 @@ def soften_hype_phrases(text: str) -> str:
     return result
 
 
-def count_citations(texts: List[str]) -> int:
-    """Count items with a recognized citation marker, without verifying the source."""
-    count = 0
-    for t in texts:
-        if isinstance(t, str) and CITATION_PATTERN.search(t):
-            count += 1
-    return count
+def citation_ids(text):
+    return {marker.upper() for marker in CITATION_PATTERN.findall(text)} if isinstance(text, str) else set()
+
+
+def invalid_citations(data):
+    known = {s['id'] for s in data.get('data_sources', []) if isinstance(s, dict) and isinstance(s.get('id'), str)}
+    mentioned = set()
+    for name in ('core_purpose', 'core_purpose_vi', 'core_purpose_en', 'key_features', 'key_features_vi',
+                 'key_features_en', 'how_it_works', 'limitations', 'adoption_notes', 'comparisons',
+                 'practical_examples', 'use_cases', 'research_gaps', 'quick_verdict', 'why_trending',
+                 'real_world_impact', 'target_audience', 'suitable_major', 'target_roles'):
+        value = data.get(name)
+        for text in value if isinstance(value, list) else [value]:
+            mentioned.update(citation_ids(text))
+    return mentioned - known
+
+
+def count_citations(texts: List[str], source_ids=()) -> int:
+    """Only items with at least one citation and no unknown IDs receive credit."""
+    known = set(source_ids)
+    return sum(1 for text in texts if (ids := citation_ids(text)) and ids <= known)
 
 
 def evaluate_grounding(analysis_obj_or_dict: Any) -> Tuple[int, List[str]]:
@@ -86,10 +98,15 @@ def evaluate_grounding(analysis_obj_or_dict: Any) -> Tuple[int, List[str]]:
         *d.get("adoption_notes", []),
         *d.get("comparisons", []),
     ]
-    citations_count = count_citations(tech_sections)
+    known = {s['id'] for s in d.get('data_sources', []) if isinstance(s, dict) and isinstance(s.get('id'), str)}
+    citations_count = count_citations(tech_sections, known)
+    unknown = invalid_citations(d)
+    if unknown:
+        score -= 15
+        critique.append('Mã trích dẫn không có trong danh sách nguồn · ' + ', '.join(sorted(unknown)))
     if not tech_sections or citations_count == 0:
         score -= 20
-        critique.append("Thiếu trích dẫn ID nguồn [S1], [S2] hoặc section tài liệu trong phân tích kỹ thuật.")
+        critique.append("Thiếu trích dẫn có mã nguồn hợp lệ trong phân tích kỹ thuật.")
     elif citations_count < 2:
         score -= 10
         critique.append("Mức độ trích dẫn nguồn còn mỏng (dưới 2 vị trí có nguồn dẫn).")
@@ -127,7 +144,7 @@ def evaluate_grounding(analysis_obj_or_dict: Any) -> Tuple[int, List[str]]:
     score = max(40, min(100, score))
 
     if not critique:
-        critique.append("Bản phân tích đáp ứng các quy tắc heuristic về cấu trúc, dấu trích dẫn và kịch bản đánh giá; chưa xác minh ID nguồn hoặc nội dung từng nhận định.")
+        critique.append("Đã đối chiếu mã nguồn trích dẫn và kiểm tra cấu trúc. Nội dung từng nhận định chưa được xác minh.")
 
     return score, critique
 
@@ -146,7 +163,7 @@ def sanitize_and_ground_analysis(analysis: Any) -> Any:
     if hasattr(analysis, "limitations"):
         if not analysis.limitations:
             analysis.limitations = [
-                "Chưa kiểm chứng độc lập hiệu năng và độ ổn định trên môi trường thực tế [S1]."
+                "Chưa kiểm chứng độc lập hiệu năng và độ ổn định trên môi trường thực tế."
             ]
 
     # 3. Ensure research_gaps has at least one entry

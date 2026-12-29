@@ -100,96 +100,131 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             analysis_json TEXT NOT NULL,
             cached_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS research_projects (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            name_key TEXT NOT NULL UNIQUE,
+            profile TEXT NOT NULL,
+            goal TEXT NOT NULL,
+            constraints_text TEXT NOT NULL,
+            archived INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS discovery_watches (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            config TEXT NOT NULL UNIQUE,
+            interval_hours INTEGER NOT NULL,
+            paused INTEGER NOT NULL DEFAULT 0,
+            next_check INTEGER NOT NULL,
+            last_checked INTEGER,
+            lease_until INTEGER NOT NULL DEFAULT 0,
+            warning TEXT NOT NULL DEFAULT '',
+            state TEXT NOT NULL DEFAULT '{}',
+            last_event INTEGER NOT NULL DEFAULT 0,
+            read_through INTEGER NOT NULL DEFAULT 0
+        );
         """)
 
 
 def save_snapshot(repo_dict: Dict[str, Any], db_path: Optional[str] = None) -> int:
-    """Save an analysis snapshot to historical memory."""
+    """Save an analysis snapshot and return its database ID."""
+    row_id, _ = record_snapshot(repo_dict, db_path)
+    return row_id
+
+
+def record_snapshot(repo_dict: Dict[str, Any], db_path: Optional[str] = None) -> Tuple[int, Dict[str, Any]]:
+    """Read prior observations and persist the new one in a single write transaction."""
+    from src.maturity import measured_star_count
+
     name = repo_dict.get("name") or f"{repo_dict.get('owner', '')}/{repo_dict.get('repo', '')}"
     if not name or name == "/":
-        return 0
-
-    from src.maturity import parse_star_count
-
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    stars_total = parse_star_count(repo_dict.get("stars_total"))
-    stars_since = parse_star_count(repo_dict.get("stars_since"))
+        return 0, {}
     timeframe = repo_dict.get("timeframe") or "daily"
-    category = repo_dict.get("category") or ""
-    maturity_level = repo_dict.get("maturity_level") or ""
-    velocity_badge = repo_dict.get("velocity_badge") or ""
-    commercial_alternative = repo_dict.get("commercial_alternative") or ""
-    match_score = int(repo_dict.get("match_score") or 0)
-    engine_used = repo_dict.get("engine_used") or "heuristic"
-    analysis_json = json.dumps(repo_dict, ensure_ascii=False)
-
+    is_hn = timeframe.startswith("hn_")
+    total = repo_dict.get("stars_total")
+    since = repo_dict.get("stars_since")
+    stars_total = None if is_hn else measured_star_count(total)
+    stars_since = None if is_hn or timeframe == "search" else measured_star_count(since)
     conn = get_connection(db_path)
     try:
         with conn:
+            # Concurrent requests for one repository must not both announce a first sighting.
+            conn.execute("BEGIN IMMEDIATE")
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            count, first = conn.execute("""
+                SELECT COUNT(*), MIN(captured_at) FROM repo_snapshots WHERE full_name = ?
+            """, (name,)).fetchone()
+            fb = conn.execute("""
+                SELECT rating, status, notes FROM repo_feedback WHERE full_name = ?
+            """, (name,)).fetchone()
+            state = {
+                "is_new_entry": count == 0,
+                "times_seen": count + 1,
+                "first_seen_at": first or now,
+                "user_rating": fb["rating"] if fb else 0,
+                "user_status": fb["status"] if fb else "unread",
+                "user_notes": fb["notes"] if fb else "",
+            }
+            snapshot = {**repo_dict, **state, "timeframe": timeframe}
+            if stars_total is None:
+                snapshot["stars_total"] = None
+            if stars_since is None:
+                snapshot["stars_since"] = None
             cursor = conn.execute("""
-            INSERT INTO repo_snapshots (
-                full_name, captured_at, stars_total, stars_since, timeframe,
-                category, maturity_level, velocity_badge, commercial_alternative,
-                match_score, engine_used, analysis_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO repo_snapshots (
+                    full_name, captured_at, stars_total, stars_since, timeframe,
+                    category, maturity_level, velocity_badge, commercial_alternative,
+                    match_score, engine_used, analysis_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 name, now, stars_total, stars_since, timeframe,
-                category, maturity_level, velocity_badge, commercial_alternative,
-                match_score, engine_used, analysis_json
+                repo_dict.get("category") or "", repo_dict.get("maturity_level") or "",
+                repo_dict.get("velocity_badge") or "", repo_dict.get("commercial_alternative") or "",
+                int(repo_dict.get("match_score") or 0), repo_dict.get("engine_used") or "heuristic",
+                json.dumps(snapshot, ensure_ascii=False),
             ))
-            return cursor.lastrowid
+            return cursor.lastrowid, state
     finally:
         conn.close()
 
 
 def get_repo_trajectory(full_name: str, db_path: Optional[str] = None) -> Dict[str, Any]:
-    """Retrieve trajectory and history for a repository."""
+    """Retrieve chronological observations and the current feedback for a repository."""
     conn = get_connection(db_path)
     try:
         rows = conn.execute("""
-        SELECT captured_at, stars_total, stars_since, timeframe, velocity_badge
-        FROM repo_snapshots
-        WHERE full_name = ?
-        ORDER BY captured_at ASC
+            SELECT captured_at, stars_total, stars_since, timeframe, velocity_badge,
+                   CASE WHEN timeframe GLOB 'hn_*' THEN analysis_json END AS hn_json
+            FROM repo_snapshots WHERE full_name = ? ORDER BY captured_at, id
         """, (full_name,)).fetchall()
-
         fb = conn.execute("""
-        SELECT rating, status, notes, updated_at
-        FROM repo_feedback
-        WHERE full_name = ?
+            SELECT rating, status, notes FROM repo_feedback WHERE full_name = ?
         """, (full_name,)).fetchone()
-
-        if not rows:
-            return {
-                "is_new_entry": True,
-                "times_seen": 0,
-                "first_seen_at": None,
-                "last_seen_at": None,
-                "user_rating": fb["rating"] if fb else 0,
-                "user_status": fb["status"] if fb else "unread",
-                "user_notes": fb["notes"] if fb else "",
-                "snapshots": [],
-            }
-
-        first_seen = rows[0]["captured_at"]
-        last_seen = rows[-1]["captured_at"]
-        times_seen = len(rows)
-        snapshots = [
-            {
-                "captured_at": r["captured_at"],
-                "stars_total": r["stars_total"],
-                "stars_since": r["stars_since"],
-                "timeframe": r["timeframe"],
-                "velocity_badge": r["velocity_badge"] or "",
-            }
-            for r in rows
-        ]
-
+        snapshots = []
+        for row in rows:
+            item = dict(row)
+            raw = item.pop("hn_json")
+            if (item["timeframe"] or "").startswith("hn_"):
+                # Earlier versions stored HN points in stars_since and a fake total of zero.
+                try:
+                    hn = json.loads(raw or "{}")
+                except ValueError:
+                    hn = {}
+                item["hn_points"] = hn.get("hn_points") if isinstance(hn, dict) else None
+                if item["hn_points"] is None:
+                    item["hn_points"] = item["stars_since"]
+                item["stars_total"] = item["stars_since"] = None
+                item["velocity_badge"] = "📰 Hacker News Trend"
+            elif item["timeframe"] == "search":
+                item["stars_since"] = None
+                item["velocity_badge"] = ""
+            snapshots.append(item)
         return {
-            "is_new_entry": times_seen <= 1,
-            "times_seen": times_seen,
-            "first_seen_at": first_seen,
-            "last_seen_at": last_seen,
+            "is_new_entry": len(rows) == 1,
+            "times_seen": len(rows),
+            "first_seen_at": rows[0]["captured_at"] if rows else None,
+            "last_seen_at": rows[-1]["captured_at"] if rows else None,
             "user_rating": fb["rating"] if fb else 0,
             "user_status": fb["status"] if fb else "unread",
             "user_notes": fb["notes"] if fb else "",
@@ -200,48 +235,45 @@ def get_repo_trajectory(full_name: str, db_path: Optional[str] = None) -> Dict[s
 
 
 def get_recent_history_summary(limit: int = 30, db_path: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Return tracked repositories aggregated from repo_snapshots ordered by most recent appearance."""
+    """Compare the first and last measured GitHub totals, excluding legacy HN points."""
     conn = get_connection(db_path)
     try:
-        agg_rows = conn.execute("""
-        SELECT
-            full_name,
-            COUNT(*) AS times_seen,
-            MIN(captured_at) AS first_seen_at,
-            MAX(captured_at) AS last_seen_at,
-            MIN(stars_total) AS min_stars,
-            MAX(stars_total) AS max_stars
-        FROM repo_snapshots
-        GROUP BY full_name
-        ORDER BY last_seen_at DESC
-        LIMIT ?
+        rows = conn.execute("""
+            WITH recent AS (
+                SELECT full_name, COUNT(*) AS times_seen,
+                       COUNT(DISTINCT CASE WHEN timeframe IN ('daily','weekly','monthly')
+                             THEN substr(captured_at, 1, 10) END) AS trending_days,
+                       MIN(captured_at) AS first_seen_at, MAX(captured_at) AS last_seen_at,
+                       MIN(CASE WHEN timeframe NOT GLOB 'hn_*' THEN stars_total END) AS min_stars,
+                       MAX(CASE WHEN timeframe NOT GLOB 'hn_*' THEN stars_total END) AS max_stars
+                FROM repo_snapshots GROUP BY full_name
+                ORDER BY last_seen_at DESC, full_name LIMIT ?
+            )
+            SELECT r.*, last.stars_total, last.stars_total - first.stars_total AS star_delta,
+                   CASE WHEN latest.timeframe IN ('daily','weekly','monthly')
+                        THEN latest.stars_since END AS stars_since,
+                   latest.category, latest.maturity_level, latest.engine_used,
+                   CASE WHEN latest.timeframe GLOB 'hn_*' THEN '📰 Hacker News Trend'
+                        WHEN latest.timeframe = 'search' THEN ''
+                        ELSE latest.velocity_badge END AS velocity_badge
+            FROM recent AS r
+            JOIN repo_snapshots AS latest ON latest.id = (
+                SELECT id FROM repo_snapshots WHERE full_name = r.full_name
+                ORDER BY captured_at DESC, id DESC LIMIT 1
+            )
+            LEFT JOIN repo_snapshots AS first ON first.id = (
+                SELECT id FROM repo_snapshots WHERE full_name = r.full_name
+                AND timeframe NOT GLOB 'hn_*' AND stars_total IS NOT NULL
+                ORDER BY captured_at, id LIMIT 1
+            )
+            LEFT JOIN repo_snapshots AS last ON last.id = (
+                SELECT id FROM repo_snapshots WHERE full_name = r.full_name
+                AND timeframe NOT GLOB 'hn_*' AND stars_total IS NOT NULL
+                ORDER BY captured_at DESC, id DESC LIMIT 1
+            )
+            ORDER BY r.last_seen_at DESC, r.full_name
         """, (max(1, int(limit)),)).fetchall()
-
-        summary: List[Dict[str, Any]] = []
-        for agg in agg_rows:
-            latest = conn.execute("""
-            SELECT stars_total, stars_since, category, maturity_level, velocity_badge, engine_used
-            FROM repo_snapshots
-            WHERE full_name = ?
-            ORDER BY captured_at DESC, id DESC
-            LIMIT 1
-            """, (agg["full_name"],)).fetchone()
-            summary.append({
-                "full_name": agg["full_name"],
-                "times_seen": agg["times_seen"],
-                "first_seen_at": agg["first_seen_at"],
-                "last_seen_at": agg["last_seen_at"],
-                "min_stars": agg["min_stars"] or 0,
-                "max_stars": agg["max_stars"] or 0,
-                "star_delta": max(0, (agg["max_stars"] or 0) - (agg["min_stars"] or 0)),
-                "stars_total": latest["stars_total"] if latest else 0,
-                "stars_since": latest["stars_since"] if latest else 0,
-                "category": (latest["category"] or "") if latest else "",
-                "maturity_level": (latest["maturity_level"] or "") if latest else "",
-                "velocity_badge": (latest["velocity_badge"] or "") if latest else "",
-                "engine_used": (latest["engine_used"] or "") if latest else "",
-            })
-        return summary
+        return [dict(row) for row in rows]
     finally:
         conn.close()
 
@@ -420,7 +452,8 @@ def save_bookmark(
     repo_data: Optional[Dict[str, Any]] = None,
     tags: Optional[List[str]] = None,
     notes: Optional[str] = None,
-    db_path: Optional[str] = None
+    db_path: Optional[str] = None,
+    *, only_if_new: bool = False,
 ) -> Dict[str, Any]:
     """Save or update a bookmarked repository."""
     if not full_name or not isinstance(full_name, str):
@@ -429,7 +462,10 @@ def save_bookmark(
     conn = get_connection(db_path)
     try:
         with conn:
-            existing = conn.execute("SELECT bookmarked_at, tags, notes, repo_data FROM repo_bookmarks WHERE full_name = ?", (full_name,)).fetchone()
+            conn.execute('BEGIN IMMEDIATE')
+            existing = conn.execute("SELECT * FROM repo_bookmarks WHERE full_name = ? COLLATE NOCASE ORDER BY (full_name=?) DESC LIMIT 1", (full_name, full_name)).fetchone()
+            if existing:
+                full_name = existing['full_name']
             curr_tags = json.loads(existing["tags"]) if (existing and existing["tags"]) else []
             curr_notes = existing["notes"] if existing else ""
             curr_repo_data = json.loads(existing["repo_data"]) if (existing and existing["repo_data"]) else {}
@@ -438,6 +474,9 @@ def save_bookmark(
             final_tags = tags if tags is not None else curr_tags
             final_notes = notes if notes is not None else curr_notes
             final_repo_data = repo_data if repo_data is not None else curr_repo_data
+            if existing and only_if_new:
+                final_tags, final_notes = curr_tags, curr_notes
+                final_repo_data = curr_repo_data or final_repo_data
 
             conn.execute("""
             INSERT INTO repo_bookmarks (full_name, bookmarked_at, tags, notes, repo_data)
@@ -540,7 +579,10 @@ def get_cached_ai_analysis(
     name = (full_name or "").strip()
     if not name:
         return None
-    conn = get_connection(db_path)
+    try:
+        conn = get_connection(db_path)
+    except (OSError, sqlite3.Error):
+        return None
     try:
         row = conn.execute(
             "SELECT provider, model, analysis_json, cached_at FROM ai_analysis_cache WHERE full_name = ?",
@@ -548,19 +590,20 @@ def get_cached_ai_analysis(
         ).fetchone()
         if not row:
             return None
-        if provider and row["provider"] and row["provider"] != provider:
+        if provider and row["provider"] != provider:
             return None
-        if model and row["model"] and row["model"] != model:
+        if model and row["model"] != model:
             return None
         try:
             cached_dt = datetime.strptime(row["cached_at"], "%Y-%m-%d %H:%M:%S")
-            if (datetime.now() - cached_dt).total_seconds() > max_age_seconds:
+            if not 0 <= (datetime.now() - cached_dt).total_seconds() < max_age_seconds:
                 return None
         except Exception:
             return None
         data = json.loads(row["analysis_json"])
         if not isinstance(data, dict):
             return None
+        data["ai_cached_at"] = row["cached_at"]
         fb = conn.execute(
             "SELECT rating, status, notes FROM repo_feedback WHERE full_name = ?",
             (name,),

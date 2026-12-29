@@ -8,6 +8,7 @@ from unittest.mock import patch
 import gh_trending
 from src.analyzer import RepoAnalysis
 from src.scraper import TrendingRepo
+from tests.storage import IsolatedStorageTestCase
 
 
 def _make_repo(name: str) -> TrendingRepo:
@@ -46,7 +47,7 @@ def _make_analysis(name: str, is_alt: bool = False) -> RepoAnalysis:
     )
 
 
-class TestCLIFilteringAndJson(unittest.TestCase):
+class TestCLIFilteringAndJson(IsolatedStorageTestCase):
     def test_limit_is_applied_after_filtering_and_json_still_writes_output(self):
         repos = [_make_repo("org/regular"), _make_repo("org/open-alt")]
         analyses = [_make_analysis("org/regular", is_alt=False), _make_analysis("org/open-alt", is_alt=True)]

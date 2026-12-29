@@ -29,13 +29,12 @@ def _readme_metadata_path(owner: str, repo: str) -> str:
     return os.path.join(CACHE_DIR, _cache_key(owner, repo) + ".meta.json")
 
 
-def get_cached_readme(owner: str, repo: str) -> Optional[str]:
-    ensure_cache_dir()
+def get_cached_readme(owner: str, repo: str, max_chars: int = -1) -> Optional[str]:
     filepath = os.path.join(CACHE_DIR, _cache_key(owner, repo))
     if os.path.isfile(filepath):
         try:
             with open(filepath, "r", encoding="utf-8", errors="replace") as f:
-                return f.read()
+                return f.read(max_chars)
         except Exception:
             return None
     return None
@@ -120,6 +119,8 @@ def _resolve_metadata_cache_ttl(cache_ttl_seconds: Optional[int]) -> int:
 
 def _get_json_cache_age_seconds(filepath: str, data: dict) -> Optional[int]:
     fetched_str = data.get("fetched_at") or ""
+    if not isinstance(fetched_str, str):
+        return None
     if fetched_str:
         try:
             fetched_at = datetime.datetime.fromisoformat(fetched_str.replace("Z", "+00:00"))
@@ -148,6 +149,25 @@ def _readme_result(content, metadata, return_metadata):
     return content
 
 
+def readme_cache_entry(owner: str, repo: str, ttl: Optional[int] = None,
+                       max_chars: int = -1) -> Optional[Dict[str, Any]]:
+    """Check disk only. Preserve age and distinguish expired content from fresh hits."""
+    ttl = _resolve_readme_cache_ttl(ttl)
+    content = get_cached_readme(owner, repo, max_chars)
+    if not content:
+        return None
+    metadata = get_cached_readme_metadata(owner, repo)
+    try:
+        fetched = datetime.datetime.fromisoformat(metadata.get("fetched_at", "").replace("Z", "+00:00"))
+        if fetched.tzinfo is None:
+            fetched = fetched.replace(tzinfo=datetime.timezone.utc)
+        age = max(0, int((datetime.datetime.now(datetime.timezone.utc) - fetched).total_seconds()))
+    except (ValueError, TypeError, AttributeError):
+        age = None
+    freshness = "cached" if age is not None and age < ttl else "stale"
+    return {**metadata, "content": content, "freshness": freshness, "cache_age_seconds": age}
+
+
 def fetch_repo_readme(
     owner: str,
     repo: str,
@@ -156,35 +176,19 @@ def fetch_repo_readme(
     cache_ttl_seconds: Optional[int] = None,
     refresh: bool = False,
     return_metadata: bool = False,
+    min_chars: int = 21,
 ) -> Optional[Any]:
     """Fetch README, using a configurable TTL and labeled stale-cache fallback.
 
     The default return type remains the README text for backwards compatibility.
     Callers may request a metadata dictionary with ``return_metadata=True``.
+    Discovery accepts short snippets. Other callers still skip very short downloads.
     """
-    ttl = _resolve_readme_cache_ttl(cache_ttl_seconds)
-    stale_content = None
-    stale_metadata = {}
-    if use_cache:
-        cached = get_cached_readme(owner, repo)
-        if cached:
-            stale_content = cached
-            stale_metadata = get_cached_readme_metadata(owner, repo)
-            try:
-                fetched_at = datetime.datetime.fromisoformat(
-                    stale_metadata.get("fetched_at", "").replace("Z", "+00:00")
-                )
-                if fetched_at.tzinfo is None:
-                    fetched_at = fetched_at.replace(tzinfo=datetime.timezone.utc)
-                age_seconds = max(0, int((datetime.datetime.now(datetime.timezone.utc) - fetched_at).total_seconds()))
-            except (ValueError, TypeError):
-                age_seconds = None
-            if not refresh and ttl > 0 and age_seconds is not None and age_seconds < ttl:
-                return _readme_result(cached, {
-                    **stale_metadata,
-                    "freshness": "cached",
-                    "cache_age_seconds": age_seconds,
-                }, return_metadata)
+    if not use_cache:
+        _resolve_readme_cache_ttl(cache_ttl_seconds)
+    cached = readme_cache_entry(owner, repo, cache_ttl_seconds) if use_cache else None
+    if cached and not refresh and cached['freshness'] == 'cached':
+        return cached if return_metadata else cached['content']
 
     candidate_urls = [
         f"https://raw.githubusercontent.com/{owner}/{repo}/HEAD/README.md",
@@ -207,7 +211,7 @@ def fetch_repo_readme(
                 if response.status == 200:
 
                     content = response.read().decode("utf-8", errors="replace")
-                    if content and len(content.strip()) > 20:
+                    if content and len(content.strip()) >= min_chars:
                         fetched_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
                         if use_cache:
                             save_cached_readme(owner, repo, content, source_url=url, fetched_at=fetched_at)
@@ -220,12 +224,9 @@ def fetch_repo_readme(
         except Exception:
             continue
 
-    if stale_content and use_cache:
-        return _readme_result(stale_content, {
-            **stale_metadata,
-            "freshness": "stale",
-            "cache_age_seconds": age_seconds,
-        }, return_metadata)
+    if cached:
+        cached['freshness'] = 'stale'
+        return cached if return_metadata else cached['content']
     return _readme_result(None, {"source_url": "", "fetched_at": "", "freshness": "unavailable", "cache_age_seconds": None}, return_metadata)
 
 
@@ -312,6 +313,7 @@ def fetch_repo_release(
     use_cache: bool = True,
     cache_ttl_seconds: Optional[int] = None,
     refresh: bool = False,
+    cache_only: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Fetch latest release or fallback to latest tag for a repository with TTL cache & stale fallback."""
     ttl = _resolve_metadata_cache_ttl(cache_ttl_seconds)
@@ -323,6 +325,8 @@ def fetch_repo_release(
             filepath = os.path.join(CACHE_DIR, _release_cache_key(owner, repo))
             if _is_json_cache_fresh(filepath, cached, ttl, refresh):
                 return cached
+    if cache_only:
+        return None
 
     headers = {
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
@@ -454,6 +458,7 @@ def fetch_repo_community_pulse(
     use_cache: bool = True,
     cache_ttl_seconds: Optional[int] = None,
     refresh: bool = False,
+    cache_only: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Fetch community health, commit recency, license, open issues, and top contributors with TTL cache."""
     ttl = _resolve_metadata_cache_ttl(cache_ttl_seconds)
@@ -476,6 +481,8 @@ def fetch_repo_community_pulse(
                     })
                     return updated
                 return cached
+    if cache_only:
+        return None
 
     headers = {
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",

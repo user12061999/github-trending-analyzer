@@ -10,7 +10,8 @@ import urllib.parse
 import urllib.request
 from functools import lru_cache
 
-from src.fetcher import fetch_repo_readme
+from src.discovery_terms import matched_terms
+from src.fetcher import fetch_repo_readme, readme_cache_entry
 
 WEB_SCOPES = {'web': '', 'reddit': 'site:reddit.com ', 'youtube': 'site:youtube.com ',
               'discussions': 'site:discussions.unity.com ', 'packages': 'site:openupm.com '}
@@ -148,12 +149,62 @@ def document(path):
     return dict(_document(int(time.time() // 3600), path))
 
 
-def enrich(row, terms):
-    result = fetch_repo_readme(*row['title'].split('/'), timeout=3, return_metadata=True)
-    if not result or not result.get('content'):
-        return
-    passages = [clean(p) for p in result['content'][:50000].split('\n\n') if len(p.strip()) >= 40]
-    passages = [p for p in passages if len(p) >= 40]
-    if passages:
-        row['readme'] = max(passages, key=lambda p: sum(t in p.lower() for t in terms))
-        row['evidence'] = 'README · ' + result.get('freshness', 'GitHub')
+README_LIMIT = 50_000
+
+
+def repo_slug(row):
+    name = row['title']
+    if row['source'] == 'github' and re.fullmatch(r'[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+', name):
+        owner, repo = name.split('/')
+        if repo not in ('.', '..'):
+            return owner, repo
+
+
+def _excerpt(content, terms, focus, luna):
+    """Keep a short, visible passage. Overlap windows to catch phrases near a cut."""
+    content = content[:README_LIMIT]
+    best, score = '', (-1, -1)
+    requested = set(focus)
+    for start in range(0, len(content), 350):
+        end = start + 450
+        passage = content[start:end]
+        if start and not content[start - 1].isspace():
+            passage = re.sub(r'^\S+', '', passage)
+        if end < len(content) and not content[end].isspace():
+            passage = re.sub(r'(?<!\S)\S+$', '', passage)
+        passage = clean(passage)
+        if not passage:
+            continue
+        matches = matched_terms(passage, terms, luna)
+        value = (len(requested.intersection(matches)), len(matches))
+        if value > score:
+            best, score = passage, value
+            if len(matches) == len(terms):
+                break
+    return best
+
+
+def _attach_readme(row, result, terms, focus, luna):
+    if result and result.get('content'):
+        passage = _excerpt(result['content'], terms, focus, luna)
+        if passage:
+            row['readme'] = passage
+            row['readme_status'] = result.get('freshness', 'GitHub')
+            row['evidence'] = 'README · ' + row['readme_status']
+
+
+def cached_preview(slug, terms, focus, luna):
+    """Expired passages can inform refresh priority, but callers must not publish them."""
+    result = readme_cache_entry(*slug, max_chars=README_LIMIT)
+    if not result:
+        return {}, False
+    preview = {}
+    _attach_readme(preview, result, terms, focus, luna)
+    return preview, result['freshness'] == 'cached'
+
+
+def enrich(row, terms, focus=(), luna=False):
+    slug = repo_slug(row)
+    if slug:
+        result = fetch_repo_readme(*slug, timeout=3, return_metadata=True, min_chars=1)
+        _attach_readme(row, result, terms, focus, luna)

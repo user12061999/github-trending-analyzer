@@ -17,10 +17,18 @@ và có thể phát sinh phí theo tài khoản của bạn.
 | Dashboard: bấm nút phân tích AI trên một thẻ | Yêu cầu AI cho riêng repo đó, kể cả khi server khởi động không có `--ai` |
 | Dashboard: gửi câu hỏi Q&A | Mặc định dùng heuristic. Nếu chọn provider, xác nhận trước từng câu hỏi |
 
-Checkbox AI cho cả danh sách mặc định tắt. Khi tắt, tìm kiếm không gọi AI mới
-cho cả danh sách, kể cả khi server chạy với `--ai`. Dashboard có thể khôi phục
-bản phân tích AI đã lưu trong SQLite tối đa 24 giờ; thấy nhãn AI không có nghĩa
-vừa phát sinh một request mới. Chế độ tìm kiếm sâu bỏ qua cache phân tích AI này.
+Tùy chọn AI cho cả danh sách mặc định tắt. Khi tắt, dashboard dùng heuristic,
+kể cả khi server chạy với `--ai`. Tìm kiếm khi đó không gọi AI hoặc khôi phục thẻ AI cũ.
+
+Khi bật AI và xác nhận tìm kiếm, dashboard có thể dùng lại bản phân tích SQLite
+chưa đủ 24 giờ nếu repo, provider, model và địa chỉ dịch vụ phù hợp. Với cache cũ
+thiếu thông tin địa chỉ, dashboard chỉ cho phép dùng lại trên địa chỉ mặc định
+của provider tích hợp. Nhãn **AI cache** hiển thị thời điểm tạo (`ai_cached_at`).
+Đọc cache không gia hạn bản phân tích và không tính lại token của lần gọi trước.
+
+- Mỗi lượt dùng lại vẫn ghi lịch sử và cập nhật nguồn, kỳ, số sao hoặc điểm Hacker News, tốc độ tăng sao, chủ đề, điểm khớp watchlist và phản hồi của bạn.
+- Release và hoạt động cộng đồng chỉ hiện khi cache riêng còn hạn. Dữ liệu tăng sao của GitHub Search dùng cache riêng tối đa 10 phút. Việc tìm danh sách repo vẫn cần kết nối mạng.
+- Để yêu cầu phân tích mới, chọn **Phân tích sâu**, dùng nút AI trên một thẻ hoặc chạy server với `--serve --refresh-cache`. Các cách này bỏ qua cache phân tích AI và có thể phát sinh phí khi bạn bật AI và xác nhận.
 
 Nút phân tích AI trên từng thẻ dùng provider/model đang chọn. Dashboard khởi động với AI tắt dù server có cờ `--ai`.
 **Chỉ Heuristic** vô hiệu hóa nút AI từng thẻ; server cũng từ chối request AI
@@ -133,7 +141,12 @@ tích AI riêng trên thẻ báo lỗi trên dashboard khi không hoàn thành. 
 chuyển sang heuristic nếu AI thất bại. Xem `engine_used` để biết engine/model
 thực sự tạo kết quả; bản phân tích khôi phục từ cache giữ engine/model cũ.
 
-Grounding Score kiểm tra sự hiện diện của trích dẫn và cấu trúc phân tích theo
-heuristic. Bộ chấm hiện chưa xác nhận ID nguồn có tồn tại hoặc đoạn nguồn có
-chứng minh nhận định hay không. Điểm cao vẫn cần được đối chiếu với nguồn và
-kiểm chứng thực tế trước khi dùng để quyết định áp dụng.
+Grounding Score kiểm tra cấu trúc và đối chiếu mã trích dẫn với danh sách nguồn.
+Phân tích AI mới và bản cache có mã lạ sẽ bị loại. Điểm cao vẫn cần được đối
+chiếu với nội dung nguồn và kiểm chứng thực tế trước khi quyết định áp dụng.
+
+Khi tạo báo cáo Discovery có bật AI, mô hình chỉ chọn đoạn trích từ mỗi nguồn.
+Dashboard đối chiếu nguyên văn với nguồn được dẫn. Phiên bản, ghi chú và ô
+xác nhận thử nghiệm do người dùng quản lý riêng trong SQLite. Nếu cấu hình
+`DISCOVERY_EMBED_MODEL`, bước lập chỉ mục có thể gửi văn bản ghi chú cho
+dịch vụ embedding cục bộ trên `127.0.0.1:11434`.

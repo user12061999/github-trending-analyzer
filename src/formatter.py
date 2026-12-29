@@ -76,6 +76,10 @@ def _format_age(seconds):
     return f"{seconds // 86400}d"
 
 
+def _metric(value) -> str:
+    return str(value) if value is not None else "—"
+
+
 def format_repo_card(analysis: RepoAnalysis, index: int, total: int, width: int = 80) -> str:
     """Format a single repository analysis as a bordered terminal card."""
     lines = []
@@ -90,8 +94,11 @@ def format_repo_card(analysis: RepoAnalysis, index: int, total: int, width: int 
 
     # Header: Index, Name, Language, Stars
     lang_badge = f"{YELLOW}[{analysis.language}]{RESET}" if analysis.language else ""
-    stars_badge = f"{GREEN}★ +{analysis.stars_since}{RESET}" if analysis.stars_since else ""
-    total_stars = f"{DIM}(🌟 {analysis.stars_total}){RESET}" if analysis.stars_total else ""
+    stars_badge = f"{GREEN}★ +{analysis.stars_since}{RESET}" if analysis.stars_since is not None else ""
+    total_stars = f"{DIM}(🌟 {_metric(analysis.stars_total)}){RESET}"
+    if analysis.timeframe.startswith("hn_"):
+        stars_badge = f"▲ {_metric(analysis.hn_points)} HN · 💬 {_metric(analysis.hn_comments)}"
+        total_stars = ""
 
     header_left = f"{BOLD}{WHITE}#{index}/{total} 📦 {CYAN}{analysis.name}{RESET}"
     header_right = f"{lang_badge} {stars_badge} {total_stars}".strip()
@@ -236,19 +243,27 @@ def print_banner(timeframe: str = "daily", language: str = None, total: int = 0)
 def generate_markdown_report(analyses: List[RepoAnalysis], timeframe: str = "daily", language: str = None) -> str:
     """Generate a clean, structured Markdown report."""
     lang_str = f" ({language})" if language else ""
+    hn_only = bool(analyses) and all(a.timeframe.startswith("hn_") for a in analyses)
+    search_only = bool(analyses) and all(a.timeframe == "search" for a in analyses)
+    source = "Hacker News" if hn_only else "GitHub Search" if search_only else "GitHub Trending"
+    metric = "Điểm HN" if hn_only else "Tổng sao" if search_only else "Sao mới"
     md = [
-        f"# 📊 Báo cáo phân tích GitHub Trending — {timeframe.capitalize()}{lang_str}",
+        f"# 📊 Báo cáo phân tích {source} — {timeframe.capitalize()}{lang_str}",
         "",
         "> Báo cáo tự động phân tích tác dụng cốt lõi, giá trị thực tiễn và lý do thịnh hành của các dự án mã nguồn mở.",
         "",
         "## 📑 Mục lục tóm tắt",
         "",
-        "| # | Repository | Ngôn ngữ | Stars Mới | Bứt phá | Độ chín | Thay thế | Match | Phân loại |",
+        f"| # | Repository | Ngôn ngữ | {metric} | Bứt phá | Độ chín | Thay thế | Match | Phân loại |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
 
     for i, a in enumerate(analyses, 1):
-        stars_s = f"+{a.stars_since}" if a.stars_since else "-"
+        stars_s = f"+{a.stars_since}" if a.stars_since is not None else "—"
+        if a.timeframe.startswith("hn_"):
+            stars_s = f"▲ {_metric(a.hn_points)}"
+        elif search_only:
+            stars_s = _metric(a.stars_total)
         match_s = f"{a.match_score}%" if a.match_score > 0 else "-"
         alt_s = f"`{a.commercial_alternative}`" if a.commercial_alternative else "-"
         md.append(f"| {i} | [{a.name}]({a.url}) | `{a.language}` | {stars_s} | {a.velocity_badge or '-'} | {a.maturity_badge or '-'} | {alt_s} | {match_s} | {a.category} |")
@@ -257,7 +272,13 @@ def generate_markdown_report(analyses: List[RepoAnalysis], timeframe: str = "dai
 
     for i, a in enumerate(analyses, 1):
         md.append(f"### {i}. [{a.name}]({a.url})")
-        md.append(f"- **Ngôn ngữ**: `{a.language}` | **Tổng sao**: ⭐ {a.stars_total} (+{a.stars_since} {a.timeframe})")
+        if a.timeframe.startswith("hn_"):
+            activity = f"Hacker News ▲ {_metric(a.hn_points)} · 💬 {_metric(a.hn_comments)}"
+        else:
+            activity = f"⭐ {_metric(a.stars_total)}"
+            if a.stars_since is not None:
+                activity += f" (+{a.stars_since} {a.timeframe})"
+        md.append(f"- **Ngôn ngữ**: `{a.language}` | {activity}")
         md.append(f"- **Độ bứt phá**: {a.velocity_badge or 'Bình thường'} | **Độ hoàn thiện**: {a.maturity_badge or 'Đang phát triển'}")
         if getattr(a, "maturity_signals", None):
             md.append("- **Tín hiệu độ hoàn thiện (chưa xác minh)**: " + "; ".join(a.maturity_signals))
