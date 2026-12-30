@@ -191,6 +191,16 @@ body.discovering :is(#compareDock,#mainSubtitle,.header-top>div:last-child) {dis
 #dProjectDialog .drow {justify-content:flex-end;margin-bottom:0}
 #dProjectDialog #dArchive {margin-right:auto;color:#f3bd68}
 #dProjectError:not(:empty) {margin:12px 0}
+#dBackupDialog {margin:auto;width:min(620px,94vw);max-height:90vh;padding:22px;background:#121b26;color:var(--text-main);border:1px solid #41536a;border-radius:14px;overflow:auto}
+#dBackupDialog::backdrop {background:#03070ec9}
+#dBackupDialog h3,#dBackupDialog h4 {color:var(--text-bright);margin:0 0 10px}
+#dBackupDialog section {border-top:1px solid var(--border);padding-top:16px;margin-top:16px}
+#dBackupDialog p,#dBackupDialog li {line-height:1.65}
+#dBackupDialog input {display:block;margin:8px 0 12px;max-width:100%}
+#dBackupDialog #dBackupName {width:100%}
+#dBackupCounts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 20px;padding-left:20px}
+#dBackupDialog .drow:last-child {justify-content:flex-end}
+#dBackupStatus:not(:empty) {padding:10px 0}
 #dSuggestions {border-radius:12px;padding:14px 16px;background:#101f26;border:1px solid #22444f;margin:16px 0}
 #discovery #dSuggestions .dheading {margin:0;gap:6px}
 #dSuggestions article {border-top:1px solid #294049;padding:12px 0 4px;margin-top:10px;line-height:1.6}
@@ -258,6 +268,7 @@ body.discovering :is(#compareDock,#mainSubtitle,.header-top>div:last-child) {dis
       <select id="dProject" disabled><option value="0">Chung</option></select>
       <button type="button" class="dplain" id="dProjectEdit" hidden>Hồ sơ</button>
       <button type="button" id="dProjectAdd">＋ Dự án mới</button>
+      <button type="button" class="dplain" id="dBackupOpen">Sao lưu / Khôi phục</button>
       <button type="button" class="dplain" id="dShowArchived" hidden>Đã lưu trữ</button>
     </div>
     <details id="dProjectInfo" hidden><summary>Ngữ cảnh riêng trên máy</summary><p id="dProjectDetail"></p></details>
@@ -275,6 +286,27 @@ body.discovering :is(#compareDock,#mainSubtitle,.header-top>div:last-child) {dis
     </form>
     <div id="dArchived" hidden></div>
     <p class="dwarn" id="dProjectError" role="alert"></p>
+  </dialog>
+  <dialog id="dBackupDialog" aria-labelledby="dBackupTitle">
+    <h3 id="dBackupTitle">Sao lưu và khôi phục dự án</h3>
+    <section>
+      <h4>Sao lưu dự án đang chọn · <span id="dBackupProject"></span></h4>
+      <p>Báo cáo, kết quả và lịch sử thử, lịch theo dõi cùng các mục Discovery trên trình duyệt được lưu vào một tệp JSON. Bản nháp chưa lưu, khóa API và bookmark Trending không nằm trong bản sao.</p>
+      <button id="dBackupExport" type="button">Tải bản sao JSON</button>
+    </section>
+    <section>
+      <h4>Khôi phục từ tệp</h4>
+      <p>Luôn tạo một dự án mới và giữ nguyên dữ liệu hiện có. Các lịch theo dõi được khôi phục ở trạng thái tạm dừng.</p>
+      <label>Chọn tệp JSON nhỏ hơn 20 MiB<input id="dBackupFile" type="file" accept=".json,application/json"></label>
+      <div id="dBackupPreview" hidden>
+        <p id="dBackupOriginal"></p><ul id="dBackupCounts"></ul>
+        <details id="dBackupExclusionsBox" hidden><summary>Nội dung được loại khỏi bản sao</summary><ul id="dBackupExclusions"></ul></details>
+        <label>Tên dự án mới<input id="dBackupName" type="text" maxlength="80" required></label>
+      </div>
+      <button id="dBackupImport" type="button" class="dprimary" hidden>Khôi phục thành dự án mới</button>
+    </section>
+    <p id="dBackupStatus" role="status" aria-live="polite"></p>
+    <div class="drow"><button id="dBackupClose" type="button">Đóng</button></div>
   </dialog>
   <div id="dResearch" hidden>
     <div class="dheading"><h2>Nghiên cứu của tôi</h2><button class="dplain" id="dNew">+ Tìm giải pháp</button></div>
@@ -455,7 +487,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const revision=projects.revision;
     if(payload.action && !['report','bookmark'].includes(payload.action) && !payload.action.startsWith('project_'))
       payload={...payload,project_id:projects.id};
-    const response=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const endpoint=payload.action?.startsWith('backup_')?'/api/project-backup':'/api/discover';
+    const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const data=await response.json();
     if(revision!==projects.revision)throw new DOMException('Đã chuyển dự án.', 'AbortError');
     if(!response.ok)throw Error(data.error);
@@ -907,8 +940,10 @@ document.addEventListener('DOMContentLoaded', () => {
       $('dSummary').scrollIntoView({block:'nearest'});
     }
   });
+  let backup=null;
   const projects=createDiscoveryProjects({$,request,load,save,status,measurementText:trialEditor.measurementText,
     canSwitch(){
+      if(backup?.busy){status('Đợi thao tác sao lưu hoặc khôi phục hoàn tất rồi đổi dự án.');return false}
       if($('dStore').disabled){status('Đợi thao tác báo cáo hoàn tất rồi đổi dự án.');return false}
       return !replaceDraft();
     },
@@ -937,6 +972,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if(attemptId)trialEditor.openAttempt(attemptId);
     }
   });
+  backup=createDiscoveryBackup({$,request,projects,load,status,canOpen(restoring=false){
+    if($('dStore').disabled){status('Đợi thao tác báo cáo hoàn tất rồi sao lưu hoặc khôi phục.');return false}
+    if(restoring&&dirty){status('Hãy lưu thay đổi trong báo cáo trước khi khôi phục.');return false}
+    return true;
+  }});
   $('dForm').onsubmit=async e=>{
     e.preventDefault();const cfg=settings();
     if(!cfg.sources.length)return status('Chọn ít nhất một nguồn.');

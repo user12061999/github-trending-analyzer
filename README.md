@@ -10,7 +10,8 @@ Tạo bản ZIP mã nguồn: `python3 scripts/package_release.py` (đầu ra tro
 
 ## ✨ Tính năng nổi bật
 
-- **V2.1 · Kết quả và lịch sử thử nghiệm** lưu kết luận, môi trường và số đo trước/sau cho từng lần thử, rồi dùng những ghi nhận đó để gợi ý nguồn trong dự án. Chạy `python gh_trending.py --serve` rồi mở `/#discovery`. [Ghi kết quả thử](#ghi-kết-quả-và-lịch-sử-thử-nghiệm) · [Tạo dự án](#nghiên-cứu-theo-dự-án).
+- **V2.2 · Sao lưu và khôi phục dự án** chuyển báo cáo, nguồn, toàn bộ lịch sử thử và lịch theo dõi sang một dự án mới bằng tệp JSON. Có xem trước nội dung trước khi khôi phục. [Sao lưu dự án](#sao-lưu-và-khôi-phục-dự-án).
+- **Kết quả và lịch sử thử nghiệm** lưu kết luận, môi trường và số đo trước/sau cho từng lần thử, rồi dùng những ghi nhận đó để gợi ý nguồn trong dự án. Chạy `python gh_trending.py --serve` rồi mở `/#discovery`. [Ghi kết quả thử](#ghi-kết-quả-và-lịch-sử-thử-nghiệm) · [Tạo dự án](#nghiên-cứu-theo-dự-án).
 - 🚀 **Zero-Dependency:** Chạy trực tiếp bằng thư viện chuẩn của Python 3 (không cần cài thêm bất kỳ package ngoài nào).
 - 💡 **Nhận diện định vị thay thế thương mại (Alternative to...):** Tìm dấu hiệu trong mô tả/README về việc thay thế sản phẩm như `ElevenLabs`, `Notion`, `Datadog`, `Cursor`, `Postman`, `Firebase`; chưa kiểm chứng mức tương đương về tính năng, chất lượng hoặc chi phí.
 - ⚡ **Tín hiệu tăng stars (Breakout & Velocity Score):** Xếp nhóm theo stars trong kỳ và ước tính stars/ngày (`🔥 Breakout Star`, `⚡ High Velocity`, `🏛️ Established Giant`); nhãn không xác nhận tuổi repo hoặc nguyên nhân tăng stars.
@@ -237,6 +238,10 @@ Trên Windows có thể dùng `python scripts/test_offline.py`. Lệnh này ch�
 
 Cả hai cách chạy đều dùng vùng lưu trữ tạm cho các kiểm thử có ghi dữ liệu. Khi viết test gọi bộ phân tích hoặc server với đường dẫn mặc định, kế thừa `IsolatedStorageTestCase` trong [tests/storage.py](tests/storage.py). Nếu tự định nghĩa `setUp()`, gọi `super().setUp()` trước để chuyển SQLite, cache và watchlist sang thư mục riêng của từng test, kể cả khi dùng nhiều luồng.
 
+[GitHub Actions](.github/workflows/tests.yml) tự chạy bộ kiểm thử offline trên Linux và Windows với Python 3.11 và 3.14, cùng kiểm thử giao diện sao lưu bằng Node.js 24, khi push hoặc mở/cập nhật pull request. Có thể chạy thủ công từ mục **Actions → Offline tests → Run workflow**. Bộ kiểm thử Python cần phiên bản 3.11 trở lên vì dùng `unittest.TestCase.enterContext`; không cần cài package hoặc cấu hình API key.
+
+Kiểm thử giao diện sao lưu dùng thư viện chuẩn của Node.js: `node --test tests/test_discovery_backup_ui.js`. Node.js chỉ cần khi phát triển/chạy kiểm thử JavaScript; ứng dụng vẫn chạy bằng Python mà không cần package ngoài.
+
 ## Phân tích nội dung sâu
 
 ```bash
@@ -332,7 +337,7 @@ có đường gọi riêng. Trending mặc định tắt AI, không khôi phục
 Dashboard HTML xuất bằng `--web` vẫn là snapshot và chỉ lọc dữ liệu đã tải.
 Muốn lấy project mới trực tiếp từ nút Tìm kiếm, dùng chế độ `--serve`.
 
-### Dashboard V2.1
+### Dashboard V2.2
 
 | Khu vực | Cách dùng |
 |---|---|
@@ -367,6 +372,16 @@ Mở thẳng Discovery hoặc thư viện sẽ bỏ qua lượt tải Trending b
 **Dữ liệu cũ.** Khi mở V2.1 bằng cơ sở dữ liệu V2.0, phiên bản, ghi chú và trạng thái xác nhận được giữ lại trong lịch sử. Các mục đã có nội dung hoặc đã xác nhận mang kết quả **Chưa kết luận**. Ngày thử và môi trường chưa từng nhập tiếp tục để trống. Hệ thống không suy kết quả từ câu chữ trong ghi chú.
 
 Kết quả, số đo, môi trường và lịch sử nằm trên máy, được lưu riêng theo báo cáo và nguồn. Chúng phục vụ tra cứu và gợi ý cục bộ, không được gửi trong yêu cầu AI tạo báo cáo. Công cụ không tự chạy phần mềm hoặc đo dự án thay bạn. Hãy lưu bản nháp trước khi tải lại trang.
+
+### Sao lưu và khôi phục dự án
+
+1. Chạy dashboard bằng `--serve`, mở **AI Discovery**, chọn dự án rồi bấm **Sao lưu / Khôi phục**. Lưu các bản nháp đang sửa trước khi xuất để đưa thay đổi mới nhất vào bản sao.
+2. Xuất dự án hiện tại thành tệp JSON. Tệp gồm hồ sơ dự án, báo cáo, trích đoạn nguồn, toàn bộ lịch sử thử và lịch theo dõi cùng mốc so sánh, nhật ký thay đổi. Các mục **Lưu trên trình duyệt**, lịch sử tìm và theo dõi thủ công của dự án trong trình duyệt hiện tại cũng được kèm theo. Hồ sơ riêng trên trình duyệt của **Chung** được kèm khi xuất **Chung**.
+3. Trên máy hoặc trình duyệt nhận, mở **Sao lưu / Khôi phục**, chọn tệp rồi xem trước tên dự án và số lượng báo cáo, nguồn, lần thử, lịch cùng dữ liệu trình duyệt. Giới hạn là **20 MiB** cho một yêu cầu. Tệp lỗi hoặc dùng phiên bản định dạng mới hơn sẽ bị từ chối trước khi nhập.
+4. Đặt một tên dự án mới và chọn **Khôi phục thành dự án mới**. Nội dung SQLite được nhập trong một giao dịch; lỗi nhập không để lại dự án dở dang. Dự án và dữ liệu đang có được giữ nguyên. Mọi lịch tự động trong bản khôi phục đều **tạm dừng**; xem lại cấu hình rồi chủ động **Tiếp tục** từng lịch muốn chạy.
+5. Dữ liệu trình duyệt được ghi sau khi server đã tạo dự án. Nếu trình duyệt hết dung lượng lưu trữ, dự án trên server vẫn được giữ. Giải phóng dung lượng rồi dùng nút thử lưu lại dữ liệu trình duyệt trong hộp thoại; thao tác này dùng lại chính dự án vừa nhập và không tạo thêm bản sao. Hãy giữ hộp thoại/trang mở cho đến khi thử lại xong.
+
+Bản sao chỉ gồm **một dự án đang chọn** và dữ liệu trình duyệt của dự án đó tại địa chỉ/cổng hiện tại. Bookmark Trending dùng chung, lịch sử phân tích repo toàn cục, cache, API key và cấu hình AI không nằm trong tệp. Nội dung ghi chú, mục tiêu và hồ sơ do bạn nhập vẫn có trong JSON. Xuất, xem trước và khôi phục chạy trên máy, không gọi AI hoặc dịch vụ tìm kiếm. Tổng lịch theo dõi trên server sau khi nhập không được vượt quá 20; nếu vượt, thao tác dừng và giữ nguyên dữ liệu. Tệp JSON dự án khác với bản ZIP mã nguồn. Nếu cần giữ toàn bộ cơ sở dữ liệu, sao lưu riêng thư mục `data/`.
 
 ### Theo dõi truy vấn Discovery
 

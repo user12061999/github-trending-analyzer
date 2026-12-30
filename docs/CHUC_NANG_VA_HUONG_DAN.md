@@ -1,6 +1,6 @@
 # GitHub Trending Analyzer — Chức năng và hướng dẫn
 
-Bản V2.1 bổ sung kết luận, số đo, môi trường và lịch sử nhiều lần thử cho từng nguồn trong dự án. Gợi ý từ thư viện dùng những ghi nhận này để giúp bạn chọn lần thử cần xem lại.
+Bản V2.2 bổ sung sao lưu và khôi phục từng dự án bằng JSON, kèm báo cáo, nguồn, lịch sử thử và lịch theo dõi. Xem trước nội dung rồi khôi phục thành dự án mới; các lịch được nhập ở trạng thái tạm dừng.
 
 ## 1. Mục đích
 
@@ -38,7 +38,7 @@ Server chỉ chạy trên máy local. File HTML xuất riêng không thay thế 
 
 ## 3. Tìm project trên dashboard
 
-Trên dashboard V2.1, chọn **Trending** để tìm repo. Mở **Tùy chọn** để đổi nguồn, kỳ, ngôn ngữ, giới hạn và AI. **Bộ lọc và công cụ** chứa các bộ lọc sau khi tải, watchlist, lịch sử repo và tùy chọn biểu đồ. Nút **Tìm theo nhu cầu** chuyển từ khóa đang nhập sang **AI Discovery** để bạn bổ sung ngữ cảnh rồi nhấn **Ctrl + Enter**.
+Trên dashboard V2.2, chọn **Trending** để tìm repo. Mở **Tùy chọn** để đổi nguồn, kỳ, ngôn ngữ, giới hạn và AI. **Bộ lọc và công cụ** chứa các bộ lọc sau khi tải, watchlist, lịch sử repo và tùy chọn biểu đồ. Nút **Tìm theo nhu cầu** chuyển từ khóa đang nhập sang **AI Discovery** để bạn bổ sung ngữ cảnh rồi nhấn **Ctrl + Enter**.
 
 Trong **AI Discovery**, chọn **＋ Dự án mới** để tách hồ sơ công nghệ, báo cáo, kết quả thử và lịch của từng dự án. Mở **Báo cáo → ＋ Ghi chú mới** để lưu một cách làm. **Tìm trong dự án** tra cứu thư viện trên máy theo câu hỏi hoặc mục tiêu đã lưu. **Tìm giải pháp** gửi truy vấn đến các nguồn đã chọn. Mục tiêu riêng và ràng buộc chỉ dùng trên máy. Tất cả dự án dùng chung Bookmark Trending.
 
@@ -194,6 +194,33 @@ môi trường chưa biết tiếp tục để trống. Dữ liệu này nằm t
 được gửi trong yêu cầu AI tạo báo cáo. Công cụ không tự chạy phần mềm hay
 đo dự án. [Xem các bước nhập kết quả và ví dụ số đo](../README.md#ghi-kết-quả-và-lịch-sử-thử-nghiệm).
 
+### Sao lưu và khôi phục dự án V2.2
+
+Trong **AI Discovery**, chọn dự án rồi mở **Sao lưu / Khôi phục** để xuất
+tệp JSON. Bản sao gồm hồ sơ, báo cáo, trích đoạn nguồn, toàn bộ lịch sử thử,
+lịch theo dõi cùng mốc so sánh và nhật ký thay đổi của dự án đang chọn.
+Các nguồn đã lưu, lịch sử tìm và theo dõi thủ công trong trình duyệt hiện tại
+cũng được kèm theo. Khi xuất **Chung**, hồ sơ riêng trên trình duyệt được giữ lại.
+
+Chọn tệp để **xem trước** tên và số lượng mục, nhập tên mới rồi bấm
+**Khôi phục thành dự án mới**. Giới hạn mỗi yêu cầu là 20 MiB. Tệp lỗi,
+sai định dạng hoặc dùng phiên bản mới hơn bị từ chối. Xem trước không
+ghi dữ liệu; lần nhập SQLite được thực hiện trong một giao dịch.
+Dự án đang có được giữ nguyên. Lịch khôi phục đều tạm dừng; xem lại cấu hình
+rồi vào **Theo dõi** để chủ động **Tiếp tục** từng lịch cần chạy.
+Nếu tổng số lịch trên server sau khi nhập vượt 20, thao tác dừng trước khi ghi.
+
+Nếu trình duyệt hết chỗ lưu sau khi server đã nhập thành công, giữ trang
+và hộp thoại đang mở, giải phóng dung lượng rồi dùng nút thử lưu lại dữ liệu
+trình duyệt. Nút này ghi tiếp vào dự án vừa tạo, không nhập thêm bản sao.
+Dữ liệu trên trình duyệt gắn với máy, trình duyệt và địa chỉ/cổng dashboard.
+
+Tệp không chứa Bookmark Trending dùng chung, lịch sử phân tích repo toàn cục,
+cache, API key hoặc cấu hình AI. Ghi chú và hồ sơ do bạn nhập vẫn nằm
+trong bản sao. Xuất, xem trước và khôi phục không gọi AI hay nguồn tìm kiếm.
+Đây là tệp dữ liệu một dự án; ZIP ở cuối hướng dẫn chứa mã nguồn ứng dụng.
+[Xem các bước sao lưu và khôi phục](../README.md#sao-lưu-và-khôi-phục-dự-án).
+
 ### Phân tích thường và sâu
 
 Chế độ thường đọc README từ cache trên đĩa `.cache/` tối đa 24 giờ mặc định.
@@ -323,6 +350,7 @@ Server nhận tối đa 2 request phân tích cùng lúc; lượt dư nhận th�
 | `src/discovery.html`, `src/discovery_workspace.py` | Discovery, nguồn đã lưu, báo cáo, kết quả thử |
 | `src/discovery_projects.js`, `src/discovery_recommendations.py` | Chọn dự án, quản lý hồ sơ và tìm gợi ý từ thư viện trên máy |
 | `src/discovery_trials.js`, `src/discovery_trials.py` | Nhập kết quả, số đo, môi trường và lưu lịch sử thử nghiệm |
+| `src/discovery_backup.js`, `src/discovery_backup.py` | Xuất, xem trước và khôi phục bản sao JSON của từng dự án |
 | `src/discovery_tracking.js`, `src/discovery_tracking.py` | Theo dõi truy vấn và nhật ký thay đổi trong SQLite |
 | `tests/` | Kiểm tra tự động |
 

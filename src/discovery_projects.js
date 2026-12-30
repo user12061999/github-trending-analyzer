@@ -37,6 +37,11 @@ function createDiscoveryProjects({$, request, load, save, canSwitch, onChange, o
     all=items;
     select(load('activeProject',0),true);
   }
+  function registerImported(item,activate=true){
+    all=[...all.filter(p=>p.id!==item.id),item].sort((a,b)=>a.name.localeCompare(b.name,'vi'));
+    if(activate)select(item.id);
+    else{picker.replaceChildren(...options(active()));picker.value=String(current.id)}
+  }
   picker.onchange=()=>{
     if(Number(picker.value)===current.id)return;
     if(!canSwitch()){picker.value=String(current.id);return}
@@ -167,5 +172,6 @@ function createDiscoveryProjects({$, request, load, save, canSwitch, onChange, o
       if(explicit)$('dSuggestions').scrollIntoView({block:'nearest'});
     }catch(err){if(ticket===recallTicket&&explicit)explanation.textContent='Chưa đọc được thư viện. '+err.message}
   }
-  return {init,moveOptions,hideSuggestions,recall,get id(){return current.id},get revision(){return revision}};
+  return {init,moveOptions,hideSuggestions,recall,registerImported,get id(){return current.id},
+    get name(){return current.name},get revision(){return revision}};
 }

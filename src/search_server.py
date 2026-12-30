@@ -445,6 +445,7 @@ def find_similar_repositories(payload: dict) -> dict:
 def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, provider=None):
     page = generate_html_dashboard([], timeframe='search', search_endpoint='/api/search', default_deep=deep).encode()
     slots = threading.BoundedSemaphore(2)
+    backup_slot = threading.BoundedSemaphore(1)
     activity = Activity()
     watchlist = load_watchlist()
     class Handler(BaseHTTPRequestHandler):
@@ -514,6 +515,9 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, prov
             nonlocal watchlist
             if not self.allowed():
                 self.send(403, {'error': 'Chỉ nhận tìm kiếm từ dashboard local.'}); return
+            if self.path == '/api/project-backup':
+                self.handle_project_backup()
+                return
             if self.path == '/api/bookmarks':
                 try:
                     length = int(self.headers.get('Content-Length', '0'))
@@ -700,6 +704,29 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, prov
             finally:
                 if acquired:
                     slots.release()
+        def handle_project_backup(self):
+            from src import discovery_backup
+            acquired = False
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                if not 0 < length <= discovery_backup.MAX_BYTES:
+                    raise ValueError('Bản sao lưu phải là JSON, tối đa 20 MiB.')
+                acquired = backup_slot.acquire(blocking=False)
+                if not acquired:
+                    self.send(429, {'error': 'Đang xử lý bản sao lưu khác. Hãy đợi hoàn tất.'})
+                    return
+                payload = json.loads(self.rfile.read(length))
+                self.send(200, discovery_backup.handle(payload))
+            except (json.JSONDecodeError, UnicodeDecodeError, TypeError, RecursionError):
+                self.send(400, {'error': 'Bản sao lưu không hợp lệ hoặc vượt giới hạn. Hãy kiểm tra tệp JSON và phiên bản.'})
+            except ValueError as exc:
+                self.send(400, {'error': str(exc)})
+            except Exception:
+                self.send(502, {'error': 'Không xử lý được bản sao lưu. Dữ liệu hiện có vẫn được giữ. Hãy thử lại.'})
+            finally:
+                if acquired:
+                    backup_slot.release()
+
     return Handler
 
 

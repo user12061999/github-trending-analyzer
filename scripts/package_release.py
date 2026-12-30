@@ -5,13 +5,14 @@ from pathlib import Path
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = 'github-trending-analyzer-v2.1'
+NAME = 'github-trending-analyzer-v2.2'
 
 
 def main():
     files = [ROOT / name for name in (
         'gh_trending.py', 'trending', 'start_dashboard.bat', 'README.md', '.env.example',
         'src/discovery.html', 'src/discovery_tracking.js', 'src/discovery_projects.js', 'src/discovery_trials.js',
+        'src/discovery_backup.js', 'tests/test_discovery_backup_ui.js', '.github/workflows/tests.yml',
         'watchlist.json', 'SKILL.md', 'PROJECT_REVIEW.md', 'RESEARCH_SAMPLE_VI.md')]
     for folder, pattern in [('src', '*.py'), ('tests', '*.py'), ('docs', '*.md'), ('scripts', '*.py'), ('.agents/skills/github-trending-analyzer', '*.md')]:
         files.extend(sorted((ROOT / folder).rglob(pattern)))
