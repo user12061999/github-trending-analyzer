@@ -1,6 +1,6 @@
 # GitHub Trending Analyzer — Chức năng và hướng dẫn
 
-Bản V2.2 bổ sung sao lưu và khôi phục từng dự án bằng JSON, kèm báo cáo, nguồn, lịch sử thử và lịch theo dõi. Xem trước nội dung rồi khôi phục thành dự án mới; các lịch được nhập ở trạng thái tạm dừng.
+Bản V2.3 bổ sung theo dõi release ổn định của repo GitHub và đối chiếu với phiên bản, ngày thử đã lưu. Sao lưu JSON giữ cả lịch release, mốc và thay đổi; lịch nhập vào vẫn tạm dừng. Bản này đọc được tệp sao lưu V2.2.
 
 ## 1. Mục đích
 
@@ -38,7 +38,7 @@ Server chỉ chạy trên máy local. File HTML xuất riêng không thay thế 
 
 ## 3. Tìm project trên dashboard
 
-Trên dashboard V2.2, chọn **Trending** để tìm repo. Mở **Tùy chọn** để đổi nguồn, kỳ, ngôn ngữ, giới hạn và AI. **Bộ lọc và công cụ** chứa các bộ lọc sau khi tải, watchlist, lịch sử repo và tùy chọn biểu đồ. Nút **Tìm theo nhu cầu** chuyển từ khóa đang nhập sang **AI Discovery** để bạn bổ sung ngữ cảnh rồi nhấn **Ctrl + Enter**.
+Trên dashboard V2.3, chọn **Trending** để tìm repo. Mở **Tùy chọn** để đổi nguồn, kỳ, ngôn ngữ, giới hạn và AI. **Bộ lọc và công cụ** chứa các bộ lọc sau khi tải, watchlist, lịch sử repo và tùy chọn biểu đồ. Nút **Tìm theo nhu cầu** chuyển từ khóa đang nhập sang **AI Discovery** để bạn bổ sung ngữ cảnh rồi nhấn **Ctrl + Enter**.
 
 Trong **AI Discovery**, chọn **＋ Dự án mới** để tách hồ sơ công nghệ, báo cáo, kết quả thử và lịch của từng dự án. Mở **Báo cáo → ＋ Ghi chú mới** để lưu một cách làm. **Tìm trong dự án** tra cứu thư viện trên máy theo câu hỏi hoặc mục tiêu đã lưu. **Tìm giải pháp** gửi truy vấn đến các nguồn đã chọn. Mục tiêu riêng và ràng buộc chỉ dùng trên máy. Tất cả dự án dùng chung Bookmark Trending.
 
@@ -221,6 +221,37 @@ trong bản sao. Xuất, xem trước và khôi phục không gọi AI hay ngu�
 Đây là tệp dữ liệu một dự án; ZIP ở cuối hướng dẫn chứa mã nguồn ứng dụng.
 [Xem các bước sao lưu và khôi phục](../README.md#sao-lưu-và-khôi-phục-dự-án).
 
+V2.3 xuất định dạng JSON 2, tiếp tục nhập định dạng 1 của V2.2. Tệp
+định dạng 2 cần ứng dụng V2.3 trở lên. Lịch release được giữ cùng mốc,
+lần đọc thành công gần nhất và sự kiện, rồi tạm dừng khi khôi phục.
+
+### Theo dõi phiên bản V2.3
+
+Trong báo cáo, chọn nguồn là repo GitHub rồi bấm **Theo dõi phiên bản**.
+Chọn 6 giờ, mỗi ngày hoặc mỗi tuần, đọc thông tin gửi tới GitHub rồi bật
+lịch. Vào **Nghiên cứu của tôi → Theo dõi** để kiểm tra ngay, xem thay đổi,
+tạm dừng hoặc tiếp tục. Lịch truy vấn và lịch release dùng chung giới hạn
+20 lịch. Chúng chỉ chạy khi server đang mở.
+
+Lần đọc release ổn định thành công đầu tiên tạo mốc. Tag hoặc ghi chú phát
+hành thay đổi sẽ tạo sự kiện. Không theo dõi tag rời, draft, prerelease
+hay tất cả release trung gian. Lỗi mạng hoặc hạn mức giữ bản tốt gần nhất,
+hiện cảnh báo và giữ nguyên mốc thành công. Lịch release lấy dữ liệu mới
+từ GitHub, không dùng cache cũ để tạo sự kiện.
+
+Mở nguồn trong báo cáo để đối chiếu với lần thử đã lưu. Tag khác trường
+phiên bản chỉ là lời nhắc kiểm tra; công cụ không xếp thứ tự phiên bản
+văn bản tự do. Chỉ ghi “phát hành sau ngày thử” khi đủ ngày để xác định.
+Ngày hoặc phiên bản thiếu được giữ ở trạng thái chưa biết. Kết quả,
+trạng thái xác nhận và lịch sử thử không bị sửa. Lưu thay đổi của lần thử
+trước khi đọc đối chiếu mới.
+
+Kiểm tra release chỉ gửi tên repo tới GitHub và có thể dùng `GITHUB_TOKEN`
+của server. Nội dung thử, hồ sơ và ghi chú ở trên máy. Xem đối chiếu trong
+báo cáo không phát sinh request GitHub hoặc AI. Nhắc nhở xuất hiện trên
+dashboard, không gửi webhook hoặc thông báo hệ điều hành.
+[Xem hướng dẫn theo dõi phiên bản](../README.md#theo-dõi-phiên-bản-github).
+
 ### Phân tích thường và sâu
 
 Chế độ thường đọc README từ cache trên đĩa `.cache/` tối đa 24 giờ mặc định.
@@ -352,6 +383,7 @@ Server nhận tối đa 2 request phân tích cùng lúc; lượt dư nhận th�
 | `src/discovery_trials.js`, `src/discovery_trials.py` | Nhập kết quả, số đo, môi trường và lưu lịch sử thử nghiệm |
 | `src/discovery_backup.js`, `src/discovery_backup.py` | Xuất, xem trước và khôi phục bản sao JSON của từng dự án |
 | `src/discovery_tracking.js`, `src/discovery_tracking.py` | Theo dõi truy vấn và nhật ký thay đổi trong SQLite |
+| `src/discovery_releases.js`, `src/discovery_releases.py` | Đọc release GitHub, theo dõi thay đổi và đối chiếu với lần thử đã lưu |
 | `tests/` | Kiểm tra tự động |
 
 Server kiểm tra Host/Origin local; không phục vụ file workspace hoặc key.

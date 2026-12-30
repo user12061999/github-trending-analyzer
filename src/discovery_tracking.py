@@ -12,11 +12,13 @@ from src.discovery_workspace import field, get_project, project_id, source_key
 SOURCES = ('github', 'issues', 'docs', 'stackoverflow', 'articles')
 MAX_EVENTS = 100
 MAX_SEEN = 500
-SUMMARY = '''id, config, interval_hours, paused, next_check, last_checked, lease_until,
-             warning, last_event, read_through'''
-
-
 def _config(data):
+    kind = data.get('kind')
+    if kind == 'release':
+        from src.discovery_releases import repo_slug
+        return dict(kind='release', repo=repo_slug(data.get('repo')))
+    if 'kind' in data:
+        raise ValueError('Loại lịch theo dõi không hợp lệ.')
     query = field(data, 'query', 1200, True)
     profile = field(data, 'profile', 600)
     mode, sources = data.get('mode'), data.get('sources')
@@ -32,7 +34,7 @@ def _config(data):
     return dict(query=query, profile=profile, sources=sorted(set(sources)), mode=mode)
 
 
-def _item(row):
+def _item(row, *, summary=False):
     if not row:
         raise ValueError('Không tìm thấy lịch theo dõi.')
     item = dict(row)
@@ -42,8 +44,13 @@ def _item(row):
     item['unread'] = min(MAX_EVENTS, item['last_event'] - item['read_through'])
     if 'state' in item:
         state = json.loads(item.pop('state'))
-        item['results'] = state.get('results', [])
-        item['events'] = state.get('events', [])
+        if item.get('kind') == 'release':
+            item['release'] = state.get('release')
+            item['last_success'] = state.get('last_success', 0)
+        elif not summary:
+            item['results'] = state.get('results', [])
+        if not summary:
+            item['events'] = state.get('events', [])
     return item
 
 
@@ -120,16 +127,25 @@ def check(ident, *, scheduled=False, project=0):
     try:
         config = json.loads(row['config'])
         config.pop('project_id', None)
-        data = discovery.discover(config, completed=completed)
-        warning = ' '.join(data['warnings'])
-        if completed:
-            seq = _merge(state, data, completed, seq, int(time.time()))
+        if config.get('kind') == 'release':
+            from src import discovery_releases
+            snapshot = discovery_releases.fetch(config['repo'])
+            seq = discovery_releases.merge(state, snapshot, seq, int(time.time()), MAX_EVENTS)
+            warning = ''
         else:
-            warning = (warning + ' Đã giữ kết quả trước vì chưa đọc được nguồn.').strip()
-    except Exception:
+            data = discovery.discover(config, completed=completed)
+            warning = ' '.join(data['warnings'])
+            if completed:
+                seq = _merge(state, data, completed, seq, int(time.time()))
+            else:
+                warning = (warning + ' Đã giữ kết quả trước vì chưa đọc được nguồn.').strip()
+    except Exception as exc:
         # Do not expose network exception strings or persist partial state.
+        from src.discovery_releases import ReleaseUnavailable
         state, seq = json.loads(row['state']), row['last_event']
-        warning = 'Không kiểm tra được truy vấn. Đã giữ kết quả trước.'
+        warning = str(exc) if isinstance(exc, ReleaseUnavailable) else (
+            'Không kiểm tra được phiên bản. Đã giữ bản ghi thành công trước.' if config.get('kind') == 'release' else
+            'Không kiểm tra được truy vấn. Đã giữ kết quả trước.')
     now = int(time.time())
     with closing(history_db.get_connection()) as db, db:
         db.execute('''UPDATE discovery_watches SET state=?,last_event=?,warning=?,last_checked=?,
@@ -148,7 +164,7 @@ def handle(data):
         db.execute('BEGIN' if action in ('track_list', 'track_get', 'track_check') else 'BEGIN IMMEDIATE')
         get_project(db, project)
         if action == 'track_list':
-            items = [_item(r) for r in db.execute(f'SELECT {SUMMARY} FROM discovery_watches ORDER BY id DESC')]
+            items = [_item(r, summary=True) for r in db.execute('SELECT * FROM discovery_watches ORDER BY id DESC')]
             items = [item for item in items if item.get('project_id', 0) == project]
             return dict(items=items, unread=sum(i['unread'] for i in items))
         if action != 'track_add':
@@ -167,7 +183,8 @@ def handle(data):
             added = db.execute('''INSERT OR IGNORE INTO discovery_watches(config,interval_hours,next_check)
                                   VALUES(?,?,?)''', (config, interval, int(time.time())))
             if not added.rowcount:
-                raise ValueError('Đã có lịch cho truy vấn, hồ sơ và nguồn này.')
+                raise ValueError('Đã có lịch cho repo này trong dự án.' if settings.get('kind') == 'release' else
+                                 'Đã có lịch cho truy vấn, hồ sơ và nguồn này.')
             ident = added.lastrowid
         elif action == 'track_pause':
             paused = data.get('paused')

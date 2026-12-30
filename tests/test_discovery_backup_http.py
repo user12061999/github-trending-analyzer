@@ -13,6 +13,7 @@ from src import discovery_backup as backup, discovery_workspace as workspace, hi
 from src.discovery_sources import entry
 from src.search_server import make_handler
 from tests.storage import IsolatedStorageTestCase
+from tests.test_discovery_backup import create_release_watch
 from tests.test_discovery_workspace import run
 
 
@@ -111,6 +112,49 @@ class BackupHTTPTests(IsolatedStorageTestCase):
                 status, result = request(dict(action='backup_preview', backup=exported))
             self.assertEqual(status, 200, result)
             self.assertFalse(fresh.exists())
+
+    def test_release_version_two_and_legacy_query_version_one_use_the_same_local_route(self):
+        project, _, _, other = self.fixture()
+        create_release_watch(project)
+        create_release_watch(other, repo='other/private')
+        with backup_dashboard() as request, patch('urllib.request.urlopen') as network, \
+                patch('src.discovery.ask') as ai, patch.object(workspace, 'vector') as embedding:
+            exported = self.export(request, project)
+            self.assertEqual(exported['version'], 2)
+            self.assertEqual(len(exported['watches']), 2)
+            original = next(watch for watch in exported['watches'] if watch['config'].get('kind') == 'release')
+            self.assertEqual(original['config']['repo'], 'lab/texture')
+            self.assertNotIn('other/private', json.dumps(exported))
+            before = self.snapshot()
+            for version in (1, backup.VERSION + 1):
+                document = copy.deepcopy(exported)
+                document['version'] = version
+                for action in ('backup_preview', 'backup_import'):
+                    status, result = request(dict(action=action, backup=document, name='Invalid version'))
+                    self.assertEqual(status, 400, result)
+                    self.assertEqual(self.snapshot(), before)
+            status, result = request(dict(action='backup_preview', backup=exported))
+            self.assertEqual(status, 200, result)
+            self.assertEqual(self.snapshot(), before)
+            status, restored = request(dict(action='backup_import', backup=exported, name='Release HTTP restore'))
+            self.assertEqual(status, 200, restored)
+            copied = self.export(request, restored['item']['id'])
+            release = next(watch for watch in copied['watches'] if watch['config'].get('kind') == 'release')
+            self.assertEqual(release['state'], original['state'])
+            self.assertEqual(release['config']['project_id'], restored['item']['id'])
+            self.assertTrue(release['paused'])
+            self.assertEqual(release['lease_until'], 0)
+            legacy = copy.deepcopy(exported)
+            legacy['version'] = 1
+            legacy['watches'] = [watch for watch in legacy['watches'] if 'kind' not in watch['config']]
+            status, restored = request(dict(action='backup_import', backup=legacy, name='Legacy query HTTP restore'))
+            self.assertEqual(status, 200, restored)
+            copied = self.export(request, restored['item']['id'])
+            self.assertEqual(len(copied['watches']), 1)
+            self.assertNotIn('kind', copied['watches'][0]['config'])
+            network.assert_not_called()
+            ai.assert_not_called()
+            embedding.assert_not_called()
 
     def test_malformed_future_and_late_invalid_documents_leave_no_partial_writes(self):
         project, _, _, _ = self.fixture()

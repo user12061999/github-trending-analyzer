@@ -14,7 +14,7 @@ MAX_ATTEMPTS = 100000
 MAX_SAVED = 5000
 MAX_FOLLOW = 1000
 FORMAT = 'github-trending-project'
-VERSION = 1
+VERSION = 2
 EXCLUSIONS = ['Bookmark Trending dùng chung', 'Lịch sử phân tích Trending và dữ liệu dự án khác',
               'Cache, tệp cấu hình server và biến môi trường', 'Khóa API và thiết lập AI']
 _PROJECT = {'id', 'name', 'profile', 'goal', 'constraints', 'archived'}
@@ -293,28 +293,39 @@ def _watch_state(value, config_sources, last_event):
     return dict(seen=seen, completed=list(completed), results=results, events=events)
 
 
-def _watch(value, project):
+def _watch(value, project, version):
     fields = {'id', 'config', 'interval_hours', 'paused', 'next_check', 'last_checked', 'lease_until',
               'warning', 'state', 'last_event', 'read_through'}
     _object(value, fields, fields)
-    config = _object(value['config'], {'query', 'profile', 'sources', 'mode', 'project_id'},
-                     {'query', 'profile', 'sources', 'mode'})
+    config = value['config']
+    if isinstance(config, dict) and config.get('kind') == 'release':
+        if version < 2:
+            _fail('Bản sao lưu phiên bản 1 không hỗ trợ lịch theo dõi release.')
+        from src import discovery_releases as releases
+        _object(config, {'kind', 'repo', 'project_id'}, {'kind', 'repo'})
+        settings = dict(kind='release', repo=releases.repo_slug(config['repo']))
+    else:
+        _object(config, {'query', 'profile', 'sources', 'mode', 'project_id'},
+                {'query', 'profile', 'sources', 'mode'})
+        # Query configuration validation is entirely local.
+        settings = tracking._config(config)
+        if len(settings['sources']) != len(config['sources']):
+            _fail('Nguồn của lịch bị trùng.')
     if _int(config.get('project_id', 0)) != project:
         _fail('Lịch theo dõi thuộc dự án khác.')
     _int(value['interval_hours'])
     if value['interval_hours'] not in (6, 24, 168):
         _fail('Chu kỳ lịch không hợp lệ.')
-    # _config is entirely local; it does not call a source or provider.
-    settings = tracking._config(config)
-    if len(settings['sources']) != len(config['sources']):
-        _fail('Nguồn của lịch bị trùng.')
     settings['project_id'] = project
     last_event = _int(value['last_event'])
+    state = (releases.validate_state(value['state'], settings['repo'], last_event)
+             if settings.get('kind') == 'release' else
+             _watch_state(value['state'], set(settings['sources']), last_event))
     return dict(id=_int(value['id'], 1), config=settings, interval_hours=value['interval_hours'],
                 paused=_bool(value['paused']), next_check=_int(value['next_check']),
                 last_checked=None if value['last_checked'] is None else _int(value['last_checked']),
                 lease_until=_int(value['lease_until']), warning=_text(value['warning'], 6000),
-                state=_watch_state(value['state'], set(settings['sources']), last_event),
+                state=state,
                 last_event=last_event, read_through=_int(value['read_through'], maximum=last_event))
 
 
@@ -322,17 +333,17 @@ def _validate(value):
     _size(value)
     fields = {'format', 'version', 'created_at', 'project', 'reports', 'watches', 'browser'}
     _object(value, fields, fields)
-    if value['format'] != FORMAT or type(value['version']) is not int or value['version'] != VERSION:
+    if value['format'] != FORMAT or type(value['version']) is not int or value['version'] not in (1, VERSION):
         _fail('Định dạng hoặc phiên bản bản sao lưu chưa được hỗ trợ.')
     project = _project(value['project'])
     attempts = set()
     reports = [_report(report, attempts) for report in _list(value['reports'], MAX_REPORTS)]
     if len({report['id'] for report in reports}) != len(reports):
         _fail('ID báo cáo trong bản sao lưu bị trùng.')
-    watches = [_watch(watch, project['id']) for watch in _list(value['watches'], 20)]
+    watches = [_watch(watch, project['id'], value['version']) for watch in _list(value['watches'], 20)]
     if len({watch['id'] for watch in watches}) != len(watches) or len({_dumps(watch['config']) for watch in watches}) != len(watches):
         _fail('Lịch theo dõi trong bản sao lưu bị trùng.')
-    return dict(format=FORMAT, version=VERSION, created_at=_time(value['created_at'], True),
+    return dict(format=FORMAT, version=value['version'], created_at=_time(value['created_at'], True),
                 project=project, reports=reports, watches=watches, browser=_browser(value['browser']))
 
 
@@ -340,7 +351,7 @@ def _summary(backup):
     browser = backup['browser']
     return dict(reports=len(backup['reports']), sources=sum(len(report['sources']) for report in backup['reports']),
                 attempts=sum(len(report['attempts']) for report in backup['reports']), watches=len(backup['watches']),
-                events=sum(len(watch['state']['events']) for watch in backup['watches']),
+                events=sum(len(watch['state'].get('events', [])) for watch in backup['watches']),
                 saved=len(browser['saved']), history=len(browser['history']), follow=len(browser['follow']),
                 profile=bool(browser['profile']), exclusions=list(EXCLUSIONS))
 

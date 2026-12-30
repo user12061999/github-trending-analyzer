@@ -15,6 +15,26 @@ def request(action, **data):
     return backup.handle(dict(action='backup_' + action, **data))
 
 
+def create_release_watch(project, *, initial=False, repo='lab/texture'):
+    body = 'Texture compression improvements.'
+    release = dict(tag='v2.0.0', name='Texture 2.0',
+                   url='https://github.com/' + repo + '/releases/tag/v2.0.0',
+                   published_at='2026-12-30T00:00:00Z', body=body,
+                   body_sha256=hashlib.sha256(body.encode()).hexdigest(), body_truncated=False)
+    state = {} if initial else dict(release=release, last_success=1798588800, events=[
+        dict(id=7, at=1798588800, kind='release_changed', detail='Release mới', release=release)])
+    config = dict(kind='release', repo=repo)
+    if project:
+        config['project_id'] = project
+    with workspace.database() as db:
+        return db.execute('''INSERT INTO discovery_watches(config,interval_hours,paused,next_check,
+                              last_checked,lease_until,warning,state,last_event,read_through)
+                              VALUES(?,24,0,1798675200,?,1799999999,?,?,?,?)''',
+                          (json.dumps(config, ensure_ascii=False), None if initial else 1798588800,
+                           'Release warning retained', json.dumps(state, ensure_ascii=False),
+                           0 if initial else 7, 0 if initial else 5)).lastrowid
+
+
 class BackupTests(IsolatedStorageTestCase):
     def setUp(self):
         super().setUp()
@@ -135,6 +155,99 @@ class BackupTests(IsolatedStorageTestCase):
         self.assertEqual(before, self.dump())
         self.assertEqual(len(run('track_list', project_id=restored)['items']), 1)
 
+    def test_version_one_query_backup_still_previews_and_imports(self):
+        self.watch()
+        document = self.export()['backup']
+        self.assertEqual(document['version'], 2)
+        document['version'] = 1
+        before = self.dump()
+        preview = request('preview', backup=document)
+        self.assertEqual(before, self.dump())
+        self.assertEqual(preview['summary']['watches'], 1)
+        restored = request('import', backup=document, name='Legacy version one')['item']['id']
+        copied = request('export', project_id=restored)['backup']
+        self.assertEqual(copied['version'], 2)
+        self.assertEqual(copied['reports'][0]['body'], document['reports'][0]['body'])
+        self.assertEqual(copied['watches'][0]['state'], document['watches'][0]['state'])
+        self.assertTrue(copied['watches'][0]['paused'])
+
+    def test_version_two_mixed_watches_roundtrip_locally_and_stay_in_project(self):
+        self.watch()
+        release_id = create_release_watch(self.project)
+        create_release_watch(self.other, repo='other/private')
+        create_release_watch(0, repo='common/repository')
+        before = self.dump()
+        with patch('src.discovery_sources.read') as read, patch('src.discovery.ask') as ai, \
+                patch.object(workspace, 'vector') as embed, patch.object(backup.tracking, 'check') as check:
+            document = self.export()['backup']
+            self.assertEqual(before, self.dump())
+            self.assertEqual(document['version'], 2)
+            self.assertEqual(len(document['watches']), 2)
+            original = next(watch for watch in document['watches'] if watch['config'].get('kind') == 'release')
+            self.assertEqual(original['config'], dict(kind='release', repo='lab/texture', project_id=self.project))
+            self.assertNotIn('other/private', json.dumps(document))
+            self.assertNotIn('common/repository', json.dumps(document))
+            self.assertEqual(request('preview', backup=document)['summary']['events'], 2)
+            result = request('import', backup=document, name='Release restore')
+            copied = request('export', project_id=result['item']['id'])['backup']
+        for operation in (read, ai, embed, check):
+            operation.assert_not_called()
+        restored = next(watch for watch in copied['watches'] if watch['config'].get('kind') == 'release')
+        self.assertNotEqual(restored['id'], release_id)
+        self.assertEqual(restored['config']['project_id'], result['item']['id'])
+        self.assertTrue(restored['paused'])
+        self.assertEqual(restored['lease_until'], 0)
+        for key in ('state', 'last_event', 'read_through', 'interval_hours', 'last_checked', 'next_check', 'warning'):
+            self.assertEqual(restored[key], original[key], key)
+        with self.assertRaisesRegex(ValueError, 'Đã có lịch'):
+            run('track_add', project_id=result['item']['id'], kind='release', repo='lab/texture', interval_hours=24)
+
+    def test_version_two_initial_release_watch_has_an_empty_portable_baseline(self):
+        create_release_watch(self.project, initial=True)
+        result = self.export()
+        self.assertEqual(result['summary']['events'], 0)
+        self.assertEqual(result['backup']['watches'][0]['state'], dict(release=None, last_success=0, events=[]))
+        restored = request('import', backup=result['backup'], name='Initial release watch')
+        copied = request('export', project_id=restored['item']['id'])['backup']
+        self.assertEqual(copied['watches'][0]['state'], result['backup']['watches'][0]['state'])
+        self.assertTrue(copied['watches'][0]['paused'])
+
+    def test_release_schema_version_config_and_state_are_rejected_before_writes(self):
+        create_release_watch(self.project)
+        base = self.export()['backup']
+        variants = []
+
+        def changed(edit):
+            value = deepcopy(base)
+            edit(value)
+            variants.append(value)
+
+        changed(lambda value: value.update(version=1))
+        changed(lambda value: value.update(version=backup.VERSION + 1))
+        changed(lambda value: value['watches'][0]['config'].update(repo='https://github.com/lab/texture'))
+        changed(lambda value: value['watches'][0]['config'].update(repo='lab/../texture'))
+        changed(lambda value: value['watches'][0]['config'].update(kind='unknown'))
+        changed(lambda value: value['watches'][0]['config'].update(project_id=self.other))
+        changed(lambda value: value['watches'][0]['config'].update(ai_api_key='secret'))
+        changed(lambda value: value['watches'][0]['state'].update(ai_api_key='secret'))
+        changed(lambda value: value['watches'][0]['state'].update(last_success=0))
+        changed(lambda value: value['watches'][0]['state'].update(last_success=True))
+        changed(lambda value: value['watches'][0]['state']['release'].update(url='https://example.com/v2'))
+        changed(lambda value: value['watches'][0]['state']['release'].update(body_sha256='0' * 64))
+        changed(lambda value: value['watches'][0]['state']['release'].update(body_truncated=True))
+        changed(lambda value: value['watches'][0]['state']['release'].update(body='x' * 8001))
+        changed(lambda value: value['watches'][0]['state']['release'].update(published_at='2026-12-30T00:00:00'))
+        changed(lambda value: value['watches'][0]['state']['events'][0].update(id=8))
+        changed(lambda value: value['watches'][0]['state']['events'][0].update(kind='changed'))
+        changed(lambda value: value['watches'][0]['state']['events'][0]['release'].update(tag='different'))
+        changed(lambda value: value['watches'][0].update(state={}))
+        before = self.dump()
+        for document in variants:
+            for action in ('preview', 'import'):
+                with self.subTest(action=action, document=document), self.assertRaises(ValueError):
+                    request(action, backup=document, name='Invalid release restore')
+                self.assertEqual(before, self.dump())
+
     def test_export_does_not_use_truncated_library_or_export_other_project_or_global_tables(self):
         for number in range(52):
             run('save', project_id=self.project, title='Note ' + str(number), body='Portable note')
@@ -176,7 +289,7 @@ class BackupTests(IsolatedStorageTestCase):
             edit(value)
             variants.append(value)
         changed(lambda x: x.update(version=True))
-        changed(lambda x: x.update(version=2))
+        changed(lambda x: x.update(version=backup.VERSION + 1))
         changed(lambda x: x.update(ai_api_key='secret'))
         changed(lambda x: x['project'].update(id=True))
         changed(lambda x: x['reports'].append(deepcopy(x['reports'][0])))

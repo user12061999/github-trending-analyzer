@@ -10,6 +10,7 @@ Tạo bản ZIP mã nguồn: `python3 scripts/package_release.py` (đầu ra tro
 
 ## ✨ Tính năng nổi bật
 
+- **V2.3 · Theo dõi phiên bản và đối chiếu lần thử** ghi nhận thay đổi release ổn định của repo GitHub đã chọn, rồi nhắc đối chiếu với phiên bản và ngày thử đã lưu. [Theo dõi phiên bản](#theo-dõi-phiên-bản-github).
 - **V2.2 · Sao lưu và khôi phục dự án** chuyển báo cáo, nguồn, toàn bộ lịch sử thử và lịch theo dõi sang một dự án mới bằng tệp JSON. Có xem trước nội dung trước khi khôi phục. [Sao lưu dự án](#sao-lưu-và-khôi-phục-dự-án).
 - **Kết quả và lịch sử thử nghiệm** lưu kết luận, môi trường và số đo trước/sau cho từng lần thử, rồi dùng những ghi nhận đó để gợi ý nguồn trong dự án. Chạy `python gh_trending.py --serve` rồi mở `/#discovery`. [Ghi kết quả thử](#ghi-kết-quả-và-lịch-sử-thử-nghiệm) · [Tạo dự án](#nghiên-cứu-theo-dự-án).
 - 🚀 **Zero-Dependency:** Chạy trực tiếp bằng thư viện chuẩn của Python 3 (không cần cài thêm bất kỳ package ngoài nào).
@@ -238,9 +239,9 @@ Trên Windows có thể dùng `python scripts/test_offline.py`. Lệnh này ch�
 
 Cả hai cách chạy đều dùng vùng lưu trữ tạm cho các kiểm thử có ghi dữ liệu. Khi viết test gọi bộ phân tích hoặc server với đường dẫn mặc định, kế thừa `IsolatedStorageTestCase` trong [tests/storage.py](tests/storage.py). Nếu tự định nghĩa `setUp()`, gọi `super().setUp()` trước để chuyển SQLite, cache và watchlist sang thư mục riêng của từng test, kể cả khi dùng nhiều luồng.
 
-[GitHub Actions](.github/workflows/tests.yml) tự chạy bộ kiểm thử offline trên Linux và Windows với Python 3.11 và 3.14, cùng kiểm thử giao diện sao lưu bằng Node.js 24, khi push hoặc mở/cập nhật pull request. Có thể chạy thủ công từ mục **Actions → Offline tests → Run workflow**. Bộ kiểm thử Python cần phiên bản 3.11 trở lên vì dùng `unittest.TestCase.enterContext`; không cần cài package hoặc cấu hình API key.
+[GitHub Actions](.github/workflows/tests.yml) tự chạy bộ kiểm thử offline trên Linux và Windows với Python 3.11 và 3.14, cùng kiểm thử JavaScript của sao lưu và theo dõi release bằng Node.js 24, khi push hoặc mở/cập nhật pull request. Có thể chạy thủ công từ mục **Actions → Offline tests → Run workflow**. Bộ kiểm thử Python cần phiên bản 3.11 trở lên vì dùng `unittest.TestCase.enterContext`; không cần cài package hoặc cấu hình API key.
 
-Kiểm thử giao diện sao lưu dùng thư viện chuẩn của Node.js: `node --test tests/test_discovery_backup_ui.js`. Node.js chỉ cần khi phát triển/chạy kiểm thử JavaScript; ứng dụng vẫn chạy bằng Python mà không cần package ngoài.
+Kiểm thử JavaScript dùng thư viện chuẩn của Node.js: `node --test tests/test_discovery_backup_ui.js tests/test_discovery_releases_ui.js`. Node.js chỉ cần khi phát triển/chạy kiểm thử JavaScript; ứng dụng vẫn chạy bằng Python mà không cần package ngoài.
 
 ## Phân tích nội dung sâu
 
@@ -337,7 +338,7 @@ có đường gọi riêng. Trending mặc định tắt AI, không khôi phục
 Dashboard HTML xuất bằng `--web` vẫn là snapshot và chỉ lọc dữ liệu đã tải.
 Muốn lấy project mới trực tiếp từ nút Tìm kiếm, dùng chế độ `--serve`.
 
-### Dashboard V2.2
+### Dashboard V2.3
 
 | Khu vực | Cách dùng |
 |---|---|
@@ -383,6 +384,8 @@ Kết quả, số đo, môi trường và lịch sử nằm trên máy, được
 
 Bản sao chỉ gồm **một dự án đang chọn** và dữ liệu trình duyệt của dự án đó tại địa chỉ/cổng hiện tại. Bookmark Trending dùng chung, lịch sử phân tích repo toàn cục, cache, API key và cấu hình AI không nằm trong tệp. Nội dung ghi chú, mục tiêu và hồ sơ do bạn nhập vẫn có trong JSON. Xuất, xem trước và khôi phục chạy trên máy, không gọi AI hoặc dịch vụ tìm kiếm. Tổng lịch theo dõi trên server sau khi nhập không được vượt quá 20; nếu vượt, thao tác dừng và giữ nguyên dữ liệu. Tệp JSON dự án khác với bản ZIP mã nguồn. Nếu cần giữ toàn bộ cơ sở dữ liệu, sao lưu riêng thư mục `data/`.
 
+V2.3 xuất định dạng JSON phiên bản 2 để giữ thêm lịch release, mốc so sánh và nhật ký thay đổi. Bản này tiếp tục đọc tệp định dạng 1 của V2.2. V2.2 không đọc được tệp định dạng 2. Cả lịch truy vấn và lịch release đều tạm dừng sau khi khôi phục.
+
 ### Theo dõi truy vấn Discovery
 
 1. Trong **AI Discovery**, nhập mục tiêu, chọn nguồn và mức nghiên cứu rồi bấm **Theo dõi truy vấn**.
@@ -393,7 +396,18 @@ Bản sao chỉ gồm **một dự án đang chọn** và dữ liệu trình duy
 
 Lịch tự động lưu câu hỏi, mức nghiên cứu, nguồn, bản sao hồ sơ nếu dùng và kết quả trong `data/history.db`. Từ khóa được gửi tới các nguồn đã chọn trong GitHub, GitHub Issues, Playworks Docs, Stack Overflow và Hacker News. Việc kiểm tra dùng hạn mức nguồn và có thể dùng `GITHUB_TOKEN` trên server. Lịch không lưu khóa, không gọi AI, Brave, Tavily hoặc webhook. Tránh đưa bí mật vào câu hỏi và hồ sơ.
 
-Tối đa 20 lịch. Mỗi lịch theo dõi tối đa 40 kết quả mỗi lượt, nhớ 500 URL gần nhất và giữ 100 thay đổi gần nhất. URL mới nghĩa là mới trong phạm vi theo dõi. Thứ hạng, số sao, ngày cập nhật hoặc bản README hết hạn không tự tạo thông báo. Không có thông báo riêng về phát hành. Nếu một nguồn lỗi, bản lưu cũ có thể được hiển thị kèm cảnh báo. Các giới hạn tìm kiếm và TTL cache bên dưới vẫn áp dụng.
+Tối đa 20 lịch, tính chung với lịch release. Mỗi lịch truy vấn theo dõi tối đa 40 kết quả mỗi lượt, nhớ 500 URL gần nhất và giữ 100 thay đổi gần nhất. URL mới nghĩa là mới trong phạm vi theo dõi. Thứ hạng, số sao, ngày cập nhật hoặc bản README hết hạn không tự tạo thông báo. Nếu một nguồn lỗi, bản lưu cũ có thể được hiển thị kèm cảnh báo. Các giới hạn tìm kiếm và TTL cache bên dưới vẫn áp dụng.
+
+### Theo dõi phiên bản GitHub
+
+1. Mở báo cáo, chọn nguồn là một repo GitHub rồi bấm **Theo dõi phiên bản**. Chọn chu kỳ 6 giờ, mỗi ngày hoặc mỗi tuần và xác nhận bật lịch. Bạn có thể tạo lịch từ bản nháp; lưu báo cáo và kết quả thử để có dữ liệu đối chiếu.
+2. Vào **Nghiên cứu của tôi → Theo dõi** để xem release, tag, ngày phát hành, ghi chú và lần kiểm tra thành công gần nhất. **Kiểm tra ngay**, **Tạm dừng**, **Tiếp tục** và đánh dấu thay đổi đã đọc dùng chung cách thao tác với lịch truy vấn. Lịch chỉ chạy khi server đang mở.
+3. Lần đọc thành công đầu tiên tạo mốc. Khi tag hoặc nội dung ghi chú phát hành thay đổi, lịch ghi sự kiện và tăng số mục chưa đọc. Lỗi mạng, giới hạn API hoặc chưa đọc được release giữ nguyên bản tốt gần nhất và hiển thị cảnh báo.
+4. Mở lại nguồn trong báo cáo để xem đối chiếu với **lần thử đã lưu**. Tag được so với trường phiên bản bạn nhập. Chỉ khi ngày phát hành muộn hơn ngày thử, hệ thống mới ghi rằng release được phát hành sau ngày thử. Thiếu phiên bản hoặc ngày sẽ được ghi rõ.
+
+Lịch đọc trực tiếp release ổn định do API GitHub trả về ở endpoint `/releases/latest`, không dùng cache cũ để ghi nhận thay đổi. Lịch không theo dõi tag rời, draft hoặc prerelease và không kiểm kê mọi release trung gian. Trường phiên bản thử là văn bản tự do, nên tag khác chưa chứng minh đó là bản mới hơn hoặc cần nâng cấp. Kết quả, trạng thái kiểm chứng và lịch sử thử không bị sửa. Bạn cần thử lại trên môi trường mục tiêu để xác nhận tương thích.
+
+Mỗi lượt kiểm tra chỉ gửi tên repo tới GitHub, có thể dùng `GITHUB_TOKEN` trên server. Ghi chú, hồ sơ và kết quả thử không đi cùng request. Mở báo cáo chỉ đọc bản lưu trên máy; muốn cập nhật GitHub, dùng lịch hoặc **Kiểm tra ngay**. Lịch release không gọi AI, không gửi webhook hay thông báo hệ điều hành. Sao lưu dự án giữ cả mốc release và sự kiện; các lịch nhập vào luôn tạm dừng.
 
 ### Đọc lịch sử repo
 

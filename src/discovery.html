@@ -388,7 +388,7 @@ body.discovering :is(#compareDock,#mainSubtitle,.header-top>div:last-child) {dis
     <div id="dRecommendations"></div>
   </section>
   <section id="dTracking" hidden>
-    <div class="dheading"><h3>Truy vấn đang theo dõi</h3><button id="dRefresh">Làm mới danh sách</button></div>
+    <div class="dheading"><h3>Truy vấn và phiên bản đang theo dõi</h3><button id="dRefresh">Làm mới danh sách</button></div>
     <small>Lịch tự động chạy khi máy chủ đang mở. Mỗi nguồn lấy lần kiểm tra thành công đầu tiên làm mốc.</small>
     <div id="dWatchList"></div>
     <div id="dManualList"></div>
@@ -406,6 +406,7 @@ body.discovering :is(#compareDock,#mainSubtitle,.header-top>div:last-child) {dis
       <div class="dheading" id="dTrialHeading"><h3>Kết quả thử của bạn</h3><button id="dNewTrial" type="button">＋ Lần thử mới</button></div>
       <select id="dTrialSource" aria-label="Chọn nguồn để ghi kết quả thử"></select>
       <div id="dEvidence" tabindex="-1" hidden></div>
+      <div id="dReleaseStatus" class="dcard" role="status" aria-live="polite" hidden></div>
       <div class="drow"><label>Kết quả <select id="dTrialOutcome">
         <option value="untried">Chưa thử</option><option value="success">Thành công</option>
         <option value="partial">Thành công một phần</option><option value="failure">Thất bại</option><option value="inconclusive">Chưa kết luận</option>
@@ -608,7 +609,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const settings = () => ({query:$('dQuery').value.trim(), mode:$('dMode').value, sources:sourceBoxes.filter(b=>b.checked).map(b=>b.value),use:$('dUse').checked});
   let rows=[], selected=new Set(), comparing=false, savedView=false;
   let visible=[], reportId=null, goal='';
-  let evidence=[], trials={}, dirty=false, lookupUrl='';
+  let evidence=[], trials={}, dirty=false, lookupUrl='', releaseStatus=null;
   const trialEditor=createDiscoveryTrials({$,request,status,getReportId:()=>reportId,
     getSourceId:()=>$('dTrialSource').value,getValue:()=>trials[$('dTrialSource').value],hasUnsaved:()=>dirty,
     setValue(value){trials[$('dTrialSource').value]=value;dirty=true;$('dNoteStatus').textContent='Có thay đổi chưa lưu.'}
@@ -617,6 +618,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const source=evidence.find(r=>r.id===id), result=trials[id];
     $('dTrialSource').value=id;
     trialEditor.show(result);
+    releaseStatus?.show(source,reportId);
     const panel=$('dEvidence');panel.replaceChildren();panel.hidden=!source;
     if(!source)return;
     const link=document.createElement('a');
@@ -729,12 +731,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const target=$('dMoveTarget').selectedOptions[0];
       if(!reportId||!target||!confirm('Chuyển báo cáo và toàn bộ kết quả thử sang '+target.textContent+'?'))return;
       await request({action:'move',id:reportId,target_project_id:Number(target.value)});
-      reportId=null;$('dEditor').hidden=true;status('Đã chuyển báo cáo sang '+target.textContent+'.');
+      reportId=null;releaseStatus.reset();$('dEditor').hidden=true;status('Đã chuyển báo cáo sang '+target.textContent+'.');
       updateCounts();await findNotes(lookupUrl);
     },
     async dDelete(){
       if(!reportId||!confirm('Xóa báo cáo này khỏi thư viện?'))return;
-      await request({action:'delete',id:reportId});reportId=null;$('dEditor').hidden=true;
+      await request({action:'delete',id:reportId});reportId=null;releaseStatus.reset();$('dEditor').hidden=true;
       dirty=false;status('Đã xóa báo cáo.');updateCounts();await findNotes(lookupUrl);
     }
   };
@@ -940,6 +942,7 @@ document.addEventListener('DOMContentLoaded', () => {
       $('dSummary').scrollIntoView({block:'nearest'});
     }
   });
+  releaseStatus=createDiscoveryReleaseStatus({$,request,status,tracking});
   let backup=null;
   const projects=createDiscoveryProjects({$,request,load,save,status,measurementText:trialEditor.measurementText,
     canSwitch(){
@@ -961,7 +964,7 @@ document.addEventListener('DOMContentLoaded', () => {
       for(const id of ['dPreview','dEvidence','dNotes','dHistoryList','dTrialSource','dOverview'])$(id).replaceChildren();
       $('dNotesCount').textContent='–';$('dUse').checked=true;
       $('dMode').value='deep';sourceBoxes.forEach(b=>b.checked=b.defaultChecked);
-      resetAI('heuristic');tracking.reset();display([], '');
+      resetAI('heuristic');tracking.reset();releaseStatus.reset();display([], '');
       go(target,false);
       if(target==='discovery')tracking.counts();
     },
