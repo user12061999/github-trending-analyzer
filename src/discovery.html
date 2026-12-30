@@ -199,6 +199,37 @@ body.discovering :is(#compareDock,#mainSubtitle,.header-top>div:last-child) {dis
 #dSuggestions p {white-space:pre-wrap}
 #discovery #dRecall {color:#9ddfcd;border-color:#325a59;background:#102628}
 #dMoveTarget {max-width:60%;text-overflow:ellipsis}
+#dTrialEnvironment,#dRecallEnvironment {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+#discovery :is(#dTrialEnvironment,#dRecallEnvironment) label {min-width:0;font-size:13px;color:#adbed4}
+#discovery :is(#dTrialEnvironment,#dRecallEnvironment) input {display:block;width:100%;margin-top:5px}
+#dTrialHeading {margin-bottom:0}
+#dTrialHeading h3 {margin:0}
+#dTrialDate {font:inherit;background:var(--bg-main);color:var(--text-bright);padding:8px;border:1px solid var(--border);border-radius:8px}
+#dTrialSummary {line-height:1.6;color:#adbed4;margin:10px 0}
+#dMeasurements {margin:12px 0;border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+#dMeasurements .dheading {margin:0}
+#dMeasurements h4 {font-size:14px;color:var(--text-bright)}
+#dMeasurementsList:empty::before {content:'Chưa có số đo. Thêm chỉ số để ghi giá trị trước và sau trên cùng môi trường.';display:block;color:#a4b2c3;font-size:13px;margin:8px 0}
+#dMeasurements .dmeasure {padding:10px 0;border-top:1px solid var(--border);margin-top:8px;display:grid;grid-template-columns:1.8fr .7fr 1fr 1fr 1.2fr auto;gap:8px;align-items:end}
+#dMeasurements label {min-width:0;font-size:12px;color:#adbed4}
+#discovery #dMeasurements input {width:100%;min-width:0;margin-top:5px;padding:7px;font:inherit;background:var(--bg-main);color:var(--text-bright);border:1px solid var(--border);border-radius:6px}
+#dMeasurements select {width:100%;padding:7px;font-size:12px;margin-top:5px}
+#dMeasurements output {grid-column:1 / -1;font-size:13px;color:#b8d9ff;white-space:pre-wrap}
+#dTrialHistory {border-top:1px solid var(--border);margin-top:16px;padding-top:12px}
+#dTrialHistory article {border:1px solid #293a4c;border-radius:8px;padding:12px;margin:10px 0}
+#dTrialHistory article p {white-space:pre-wrap;line-height:1.6}
+#dTrialHistory article small {display:block;line-height:1.6;white-space:pre-wrap}
+#dTrialHistory article .drow {margin-bottom:0}
+#dTrialHistory button {font-size:13px}
+#dTrialStatus {color:#b8d9ff}
+#dRecallOptions {margin:12px 0;color:#adbed4}
+#dRecommendations small {white-space:pre-wrap}
+@media(max-width:700px){
+  #dTrialEnvironment,#dRecallEnvironment {grid-template-columns:minmax(0,1fr)}
+  #dMeasurements .dmeasure {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #dMeasurements .dmeasure label:first-child {grid-column:1 / -1}
+  #dMeasurements .dmeasure button {align-self:end;justify-self:end}
+}
 @media(max-width:600px){
   #discovery #dProjectBar .drow {gap:4px}
   #discovery #dProjectBar :is(select,button) {font-size:13px;padding:6px 8px}
@@ -272,6 +303,13 @@ body.discovering :is(#compareDock,#mainSubtitle,.header-top>div:last-child) {dis
       <button type="button" data-example="Tìm công cụ tự động hóa kiểm thử giao diện web với Playwright và Python">Kiểm thử web</button>
       <button type="button" id="dTrending">Trending theo hồ sơ</button>
     </div>
+    <details id="dRecallOptions"><summary>Môi trường để tìm kết quả thử trên máy</summary>
+      <div id="dRecallEnvironment">
+        <label>Công cụ và phiên bản<input id="dRecallRuntime" type="text" maxlength="120" placeholder="Unity 2022.3, Luna 6"></label>
+        <label>Nền tảng<input id="dRecallPlatform" type="text" maxlength="120" placeholder="WebGL"></label>
+        <label>Thiết bị và hệ điều hành<input id="dRecallDevice" type="text" maxlength="120" placeholder="Pixel 6, Android 14"></label>
+      </div><small>Chỉ dùng khi tìm trong thư viện. So khớp những trường bạn nhập, giữ nguyên số phiên bản. Để trống để xem mọi môi trường.</small>
+    </details>
     <div id="dOptions" class="doptions" hidden>
     <div class="drow" id="dSources">
       <strong>Nguồn</strong>
@@ -333,14 +371,26 @@ body.discovering :is(#compareDock,#mainSubtitle,.header-top>div:last-child) {dis
       <div class="drow"><button id="dToggleBody">Sửa Markdown</button><button id="dRestore">Mở lại các nguồn</button><small>Bấm mã trích dẫn để đọc nguồn và ghi nhận kết quả thử.</small></div>
       <div id="dPreview"></div>
       <textarea id="dBody" rows="14" maxlength="64000" aria-label="Nội dung Markdown" placeholder="Cách giải quyết, tài liệu tham khảo hoặc quyết định của bạn…" hidden></textarea>
-      <h3>Kết quả thử của bạn</h3>
+      <div class="dheading" id="dTrialHeading"><h3>Kết quả thử của bạn</h3><button id="dNewTrial" type="button">＋ Lần thử mới</button></div>
       <select id="dTrialSource" aria-label="Chọn nguồn để ghi kết quả thử"></select>
       <div id="dEvidence" tabindex="-1" hidden></div>
+      <div class="drow"><label>Kết quả <select id="dTrialOutcome">
+        <option value="untried">Chưa thử</option><option value="success">Thành công</option>
+        <option value="partial">Thành công một phần</option><option value="failure">Thất bại</option><option value="inconclusive">Chưa kết luận</option>
+      </select></label><label>Ngày thử <input type="date" id="dTrialDate"></label></div>
       <div class="drow"><label>Phiên bản <input type="text" id="dVersion" maxlength="120" placeholder="Tag hoặc mã commit"></label>
         <label><input type="checkbox" id="dVerified"> Tôi đã kiểm chứng kết quả này</label></div>
-      <textarea id="dTrialNotes" maxlength="6000" rows="3" aria-label="Kết quả thử và ghi chú" placeholder="Môi trường thử, cách tái hiện, kết quả đo và giới hạn…"></textarea>
+      <div id="dTrialEnvironment">
+        <label>Công cụ và phiên bản<input id="dTrialRuntime" type="text" maxlength="120" placeholder="Unity 2022.3, Luna 6"></label>
+        <label>Nền tảng<input id="dTrialPlatform" type="text" maxlength="120" placeholder="WebGL"></label>
+        <label>Thiết bị và hệ điều hành<input id="dTrialDevice" type="text" maxlength="120" placeholder="Pixel 6, Android 14"></label>
+      </div>
+      <section id="dMeasurements" aria-label="Số đo trước và sau"><div class="dheading"><h4>Số đo trước và sau</h4><button type="button" id="dAddMeasurement">＋ Chỉ số</button></div><div id="dMeasurementsList"></div><small>Ghi cùng đơn vị và cùng môi trường cho mỗi cặp số đo. Kết quả thành công hay thất bại do bạn xác nhận.</small></section>
+      <textarea id="dTrialNotes" maxlength="6000" rows="3" aria-label="Kết quả thử và ghi chú" placeholder="Cách tái hiện, kết quả quan sát và giới hạn…"></textarea>
+      <p id="dTrialSummary"></p><span id="dTrialStatus" role="status"></span>
       <small>Ghi chú lưu riêng trên máy. Xác nhận chỉ áp dụng cho kết quả thử đang chọn.</small>
       <div class="drow"><button id="dStore">Lưu báo cáo và kết quả thử</button><button id="dDelete">Xóa báo cáo</button><span id="dNoteStatus" role="status"></span></div>
+      <details id="dTrialHistory"><summary id="dTrialHistoryTitle">Lịch sử lần thử</summary><p id="dTrialHistoryError" class="dwarn" role="status" hidden></p><div id="dTrialHistoryList"></div><button type="button" id="dMoreTrials" hidden>Xem thêm</button></details>
       <div class="drow" id="dMoveBar" hidden><label for="dMoveTarget">Chuyển tới</label><select id="dMoveTarget"></select><button id="dMove">Chuyển báo cáo</button></div>
     </div>
   </section>
@@ -526,13 +576,14 @@ document.addEventListener('DOMContentLoaded', () => {
   let rows=[], selected=new Set(), comparing=false, savedView=false;
   let visible=[], reportId=null, goal='';
   let evidence=[], trials={}, dirty=false, lookupUrl='';
-  const trial = item => ({version:item.version||'',notes:item.notes||'',verified:!!item.verified});
+  const trialEditor=createDiscoveryTrials({$,request,status,getReportId:()=>reportId,
+    getSourceId:()=>$('dTrialSource').value,getValue:()=>trials[$('dTrialSource').value],hasUnsaved:()=>dirty,
+    setValue(value){trials[$('dTrialSource').value]=value;dirty=true;$('dNoteStatus').textContent='Có thay đổi chưa lưu.'}
+  });
   function chooseSource(id) {
     const source=evidence.find(r=>r.id===id), result=trials[id];
     $('dTrialSource').value=id;
-    $('dVersion').value=result.version;
-    $('dTrialNotes').value=result.notes;
-    $('dVerified').checked=result.verified;
+    trialEditor.show(result);
     const panel=$('dEvidence');panel.replaceChildren();panel.hidden=!source;
     if(!source)return;
     const link=document.createElement('a');
@@ -544,9 +595,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if(!source.readme&&!source.excerpt)panel.append('\nChưa có trích đoạn cho nguồn này.');
   }
   $('dTrialSource').onchange=()=>chooseSource($('dTrialSource').value);
-  for(const id of ['dVersion','dTrialNotes','dVerified','dBody','dTitle']) $(id).oninput=()=>{
-    if(id==='dVersion'||id==='dTrialNotes')$('dVerified').checked=false;
-    trials[$('dTrialSource').value]={version:$('dVersion').value,notes:$('dTrialNotes').value,verified:$('dVerified').checked};
+  for(const id of ['dBody','dTitle']) $(id).oninput=()=>{
     dirty=true;$('dNoteStatus').textContent='Có thay đổi chưa lưu.';
   };
   function preview(open){
@@ -568,9 +617,12 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   function edit(note) {
     reportId=note.id??null;dirty=!reportId;
-    evidence=[];trials={general:trial(note)};
-    for(const {version,notes,verified,...item} of note.sources||[]){
-      evidence.push(item);trials[item.id]=trial({version,notes,verified});
+    evidence=[];trials={general:trialEditor.trial(note)};
+    const trialKeys=['version','notes','verified','outcome','tested_at','environment','measurements','base_attempt_id',
+      'new_attempt','attempt_id','attempts','origin','recorded_at'];
+    for(const item of note.sources||[]){
+      evidence.push(Object.fromEntries(Object.entries(item).filter(([key])=>!trialKeys.includes(key))));
+      trials[item.id]=trialEditor.trial(item);
     }
     $('dTrialSource').replaceChildren(...evidence.map(r=>new Option(`[${r.id}] ${r.title}`,r.id)),new Option('Ghi chú chung','general'));
     chooseSource(evidence[0]?.id||'general');
@@ -587,7 +639,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if(rows.length>=2&&rows.length<=3){selected=new Set(rows.map(r=>r.url));comparing=true;render()}
     $('dSummary').scrollIntoView({block:'start'});
   };
-  const replaceDraft=()=>dirty&&!confirm('Thay nội dung đang mở? Thay đổi chưa lưu sẽ bị mất.');
+  function replaceDraft(allowAction=false){
+    if($('dStore').disabled&&!allowAction){status('Đợi thao tác báo cáo hoàn tất rồi mở nội dung khác.');return true}
+    return dirty&&!confirm('Thay nội dung đang mở? Thay đổi chưa lưu sẽ bị mất.');
+  }
   $('dAddNote').onclick=()=>{
     if(replaceDraft())return;
     edit({title:'',body:''});preview(false);$('dTitle').focus();
@@ -620,7 +675,7 @@ document.addEventListener('DOMContentLoaded', () => {
     async dReport(){
       const chosen=selected.size?rows.filter(r=>selected.has(r.url)):visible.slice(0,12);
       if(!chosen.length)return status('Chọn ít nhất một nguồn để tạo báo cáo.');
-      if(replaceDraft())return;
+      if(replaceDraft(true))return;
       const query=goal||(!savedView&&$('dQuery').value.trim())||chosen.map(r=>r.title).join(' · ').slice(0,1200);
       status('Đang tổng hợp báo cáo…');
       const data=await request({action:'report',query,rows:chosen,...discoveryAI(1)});
@@ -628,11 +683,12 @@ document.addEventListener('DOMContentLoaded', () => {
       edit({...data,title:query});status(data.warning||`Đã tạo bản nháp · ${data.engine}`);
     },
     async dStore(){
+      const selectedSource=$('dTrialSource').value;
       const {general,...bySource}=trials;
       const data=await request({action:'save',id:reportId,title:$('dTitle').value,body:$('dBody').value,
         sources:reportId?undefined:evidence,trials:bySource,...general});
-      reportId=data.id;dirty=false;$('dDelete').hidden=false;preview(true);
-      projects.moveOptions(true);
+      reportId=data.id;dirty=false;
+      edit(data.item);chooseSource(selectedSource);
       $('dNoteStatus').textContent='Đã lưu báo cáo và kết quả thử.';status('');updateCounts();await findNotes(lookupUrl);
     },
     async dMove(){
@@ -651,7 +707,9 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   for(const [id,run] of Object.entries(actions)) $(id).onclick=async()=>{
     const buttons=Object.keys(actions).map($); buttons.forEach(b=>b.disabled=true);
-    try{await run()}catch(err){status(err.message);$('dNoteStatus').textContent=err.message}finally{buttons.forEach(b=>b.disabled=false)}
+    $('dEditor').inert=true;
+    try{await run()}catch(err){status(err.message);$('dNoteStatus').textContent=err.message}
+    finally{buttons.forEach(b=>b.disabled=false);$('dEditor').inert=false}
   };
   const isTool = r => ['github','trending','packages'].includes(r.source);
   const readmeLabels = {cached:'README · bản lưu còn hạn', fresh:'README · vừa tải', stale:'README · bản lưu đã hết hạn'};
@@ -849,7 +907,7 @@ document.addEventListener('DOMContentLoaded', () => {
       $('dSummary').scrollIntoView({block:'nearest'});
     }
   });
-  const projects=createDiscoveryProjects({$,request,load,save,status,
+  const projects=createDiscoveryProjects({$,request,load,save,status,measurementText:trialEditor.measurementText,
     canSwitch(){
       if($('dStore').disabled){status('Đợi thao tác báo cáo hoàn tất rồi đổi dự án.');return false}
       return !replaceDraft();
@@ -863,7 +921,8 @@ document.addEventListener('DOMContentLoaded', () => {
       page='';lastSearch=null;overview={sources:{}};lookupUrl='';findTicket++;
       dirty=false;reportId=null;trials={};evidence=[];
       $('dEditor').hidden=true;$('dRun').disabled=false;
-      for(const id of ['dQuery','dLookup','dTitle','dBody','dVersion','dTrialNotes','dSavedSearch','dLocation','dProof'])$(id).value='';
+      for(const id of ['dQuery','dLookup','dTitle','dBody','dVersion','dTrialNotes','dSavedSearch','dLocation','dProof',
+        'dRecallRuntime','dRecallPlatform','dRecallDevice'])$(id).value='';
       for(const id of ['dPreview','dEvidence','dNotes','dHistoryList','dTrialSource','dOverview'])$(id).replaceChildren();
       $('dNotesCount').textContent='–';$('dUse').checked=true;
       $('dMode').value='deep';sourceBoxes.forEach(b=>b.checked=b.defaultChecked);
@@ -871,10 +930,11 @@ document.addEventListener('DOMContentLoaded', () => {
       go(target,false);
       if(target==='discovery')tracking.counts();
     },
-    openNote(note,sid){
+    openNote(note,sid,attemptId){
       if(replaceDraft())return;
       lookupUrl='';$('dLookup').value='';go('reports');edit(note);chooseSource(sid);
       $('dTrialSource').focus();
+      if(attemptId)trialEditor.openAttempt(attemptId);
     }
   });
   $('dForm').onsubmit=async e=>{

@@ -9,7 +9,7 @@ from datetime import datetime
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
-from src import discovery, discovery_sources as sources, history_db
+from src import discovery, discovery_sources as sources, discovery_trials as trial_store, history_db
 
 
 SERVICES = {
@@ -189,6 +189,7 @@ def database():
         db.execute('CREATE INDEX IF NOT EXISTS research_by_project ON research_notes(project_id,updated,id)')
         if db.execute("SELECT sqlite_compileoption_used('ENABLE_FTS5')").fetchone()[0]:
             db.execute('CREATE VIRTUAL TABLE IF NOT EXISTS research_index USING fts5(content)')
+        trial_store.ensure_schema(db)
         yield db
 
 
@@ -283,19 +284,18 @@ def vector(text, model):
 
 
 def _linked_sources(db, ident):
-    return [dict(json.loads(r['snapshot']), version=r['version'], notes=r['notes'], verified=bool(r['verified']))
+    return [dict(json.loads(r['snapshot']), **trial_store.latest(db, ident, r['sid'], dict(r)))
             for r in db.execute('SELECT * FROM research_sources WHERE note_id=? ORDER BY length(sid),sid', (ident,))]
 
 
+def _note_item(db, row):
+    note = {key: row[key] for key in row.keys() if key not in ('embedding', 'model')}
+    ident = note['id']
+    return dict(note, **trial_store.latest(db, ident, 'general', dict(row)), sources=_linked_sources(db, ident))
+
+
 def _trial(data, old):
-    if not isinstance(data, dict) or ('verified' in data and type(data['verified']) is not bool):
-        raise ValueError('Kết quả thử không hợp lệ.')
-    fields = {**old, **data}
-    version, notes = field(fields, 'version', 120), field(fields, 'notes', 6000)
-    verified = bool(fields.get('verified'))
-    if verified and not notes and (not old.get('verified') or old.get('notes')):
-        raise ValueError('Hãy ghi kết quả thử trước khi xác nhận đã kiểm chứng.')
-    return dict(version=version, notes=notes, verified=verified)
+    return trial_store.normalize(data, old)
 
 
 def _save_note(db, data, old, model, fts, project):
@@ -304,7 +304,8 @@ def _save_note(db, data, old, model, fts, project):
     url = field(data, 'url', 2048) if 'url' in data else old.get('url') or ''
     if url:
         source_key(url)
-    general = _trial(data, old)
+    previous = trial_store.latest(db, ident, 'general', old) if ident else trial_store.latest(db, 0, 'general')
+    general = _trial(data, previous)
     # On edits the original evidence and numbering are immutable, even if the draft changes.
     snapshots = _linked_sources(db, ident) if ident else _snapshots(data['sources']) if data.get('sources') else []
     trials = data.get('trials', {})
@@ -314,14 +315,16 @@ def _save_note(db, data, old, model, fts, project):
     if ids and set(re.findall(r'\[([sS]\d+)\]', body)) - ids:
         raise ValueError('Báo cáo chứa mã trích dẫn không có trong danh sách nguồn.')
     contents = [title, url, general['version'], general['notes'], body]
-    updates = []
+    updates, attempts = [], [('general', general, previous, data)]
     for item in snapshots:
         sid = item['id']
         result = _trial(trials.get(sid, {}), item)
-        public = {k: v for k, v in item.items() if k not in result}
+        public = {k: v for k, v in item.items() if k not in (*trial_store.FIELDS, 'attempt_id', 'attempts', 'recorded_at', 'origin')}
         contents.extend([item['title'], item['url'], *(_passages(item)), result['version'], result['notes']])
         updates.append((sid, source_key(item['url']), json.dumps(public, ensure_ascii=False),
                         result['version'], result['notes'], result['verified']))
+        prior = item if 'attempt_id' in item else {**trial_store.legacy({}), 'attempt_id': 0}
+        attempts.append((sid, result, prior, trials.get(sid, {})))
     content = ' '.join(contents)
     embedding = vector(content, model)
     # Do not hold the writer lock while waiting on the optional local model.
@@ -342,9 +345,13 @@ def _save_note(db, data, old, model, fts, project):
                       VALUES(?,?,?,?,?,?,?) ON CONFLICT(note_id,sid) DO UPDATE SET
                       version=excluded.version, notes=excluded.notes, verified=excluded.verified''',
                    [(ident, *update) for update in updates])
+    for sid, value, prior, payload in attempts:
+        trial_store.append(db, ident, sid, value, prior, payload)
+    content += ' ' + trial_store.search_text(db, ident)
     if fts:
         db.execute('INSERT INTO research_index(rowid,content) VALUES(?,?)', (ident, discovery.fold(content)))
-    return {'id': ident, 'embedded': bool(embedding)}
+    saved = db.execute('SELECT * FROM research_notes WHERE id=?', (ident,)).fetchone()
+    return {'id': ident, 'embedded': bool(embedding), 'item': _note_item(db, saved)}
 
 
 def overview(project=0):
@@ -378,8 +385,7 @@ def library(action, data):
             if ident and not old:
                 raise ValueError('Không tìm thấy báo cáo trong dự án này.')
             if action == 'get':
-                note = {k: old[k] for k in old.keys() if k not in ('embedding', 'model')}
-                return {'item': dict(note, verified=bool(old['verified']), sources=_linked_sources(db, ident))}
+                return {'item': _note_item(db, old)}
             if action == 'move':
                 if 'target_project_id' not in data:
                     raise ValueError('Hãy chọn dự án nhận báo cáo.')
@@ -391,6 +397,7 @@ def library(action, data):
                 if fts:
                     db.execute('DELETE FROM research_index WHERE rowid=?', (ident,))
                 db.execute('DELETE FROM research_sources WHERE note_id=?', (ident,))
+                db.execute('DELETE FROM research_trial_attempts WHERE note_id=?', (ident,))
                 db.execute('DELETE FROM research_notes WHERE id=?', (ident,))
                 return {'deleted': ident}
             return _save_note(db, data, dict(old) if old else {}, model, fts, project)
@@ -420,8 +427,10 @@ def library(action, data):
             item['verified'] = bool(item['verified'])
             if not fts and terms:
                 item['sources'] = _linked_sources(db, item['id'])
-            if not fts and any(t in discovery.fold(' '.join(str(v) for v in item.values())) for t in terms):
-                scores[item['id']] = 1
+                searchable = discovery.fold(' '.join(str(v) for v in item.values()) + ' ' +
+                                            trial_store.search_text(db, item['id']))
+                if any(t in searchable for t in terms):
+                    scores[item['id']] = 1
             score = scores.get(item['id'], 0)
             if target and stored == model and raw:
                 vec = json.loads(raw)
@@ -434,6 +443,7 @@ def library(action, data):
         ranked.sort(key=lambda pair: -pair[0])
         items = [item for _, item in ranked[:50]]
         for item in items:
+            item.update(trial_store.latest(db, item['id'], 'general', item))
             if 'sources' not in item:
                 item['sources'] = _linked_sources(db, item['id'])
         return {'items': items, 'total': len(ranked),

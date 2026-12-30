@@ -10,7 +10,7 @@ Tạo bản ZIP mã nguồn: `python3 scripts/package_release.py` (đầu ra tro
 
 ## ✨ Tính năng nổi bật
 
-- **V2.0 · Nghiên cứu theo dự án** lưu hồ sơ riêng cho từng công việc, tìm lại báo cáo và kết quả thử ngay trên máy. Chạy `python gh_trending.py --serve` rồi mở `/#discovery`. [Tạo dự án đầu tiên](#nghiên-cứu-theo-dự-án) · [Theo dõi truy vấn](#theo-dõi-truy-vấn-discovery).
+- **V2.1 · Kết quả và lịch sử thử nghiệm** lưu kết luận, môi trường và số đo trước/sau cho từng lần thử, rồi dùng những ghi nhận đó để gợi ý nguồn trong dự án. Chạy `python gh_trending.py --serve` rồi mở `/#discovery`. [Ghi kết quả thử](#ghi-kết-quả-và-lịch-sử-thử-nghiệm) · [Tạo dự án](#nghiên-cứu-theo-dự-án).
 - 🚀 **Zero-Dependency:** Chạy trực tiếp bằng thư viện chuẩn của Python 3 (không cần cài thêm bất kỳ package ngoài nào).
 - 💡 **Nhận diện định vị thay thế thương mại (Alternative to...):** Tìm dấu hiệu trong mô tả/README về việc thay thế sản phẩm như `ElevenLabs`, `Notion`, `Datadog`, `Cursor`, `Postman`, `Firebase`; chưa kiểm chứng mức tương đương về tính năng, chất lượng hoặc chi phí.
 - ⚡ **Tín hiệu tăng stars (Breakout & Velocity Score):** Xếp nhóm theo stars trong kỳ và ước tính stars/ngày (`🔥 Breakout Star`, `⚡ High Velocity`, `🏛️ Established Giant`); nhãn không xác nhận tuổi repo hoặc nguyên nhân tăng stars.
@@ -332,7 +332,7 @@ có đường gọi riêng. Trending mặc định tắt AI, không khôi phục
 Dashboard HTML xuất bằng `--web` vẫn là snapshot và chỉ lọc dữ liệu đã tải.
 Muốn lấy project mới trực tiếp từ nút Tìm kiếm, dùng chế độ `--serve`.
 
-### Dashboard V2.0
+### Dashboard V2.1
 
 | Khu vực | Cách dùng |
 |---|---|
@@ -350,11 +350,23 @@ Mở thẳng Discovery hoặc thư viện sẽ bỏ qua lượt tải Trending b
 4. Trong **AI Discovery**, nhập câu hỏi rồi chọn **Tìm trong dự án**. Để trống câu hỏi để dùng mục tiêu và hồ sơ công nghệ đã lưu. Bấm tên gợi ý để mở đúng báo cáo và nguồn. **Tìm giải pháp** cũng hiển thị gợi ý nếu có, đồng thời tìm trực tuyến ở những nguồn bạn chọn.
 5. Đổi dự án bằng danh sách trên cùng. **Hồ sơ** cho phép sửa hoặc **Lưu trữ** dự án. Thao tác này giữ dữ liệu và tạm dừng lịch tự động của dự án. Sau khi chọn **Đã lưu trữ → Khôi phục**, vào **Theo dõi** và nhấn **Tiếp tục** cho từng lịch cần bật lại.
 
-**Cách chọn gợi ý.** Hệ thống đối chiếu từ khóa Việt và Anh với trích đoạn nguồn, ghi chú và kết quả thử của dự án hiện tại. Khi đã nhập câu hỏi, mỗi gợi ý phải khớp ít nhất một từ khóa của câu hỏi. Với số từ khớp bằng nhau, kết quả đã kiểm chứng được ưu tiên. Tối đa 5 mục xuất hiện, mỗi nguồn chỉ hiện một lần. Xác nhận của bạn có thể ghi nhận cả lần thử thất bại. Ghi chú chung của báo cáo được tách khỏi kết quả của từng nguồn.
+**Cách chọn gợi ý.** Hệ thống đối chiếu từ khóa Việt và Anh với trích đoạn nguồn, ghi chú và các lần thử trong dự án hiện tại. Khi đã nhập câu hỏi, mỗi gợi ý phải khớp ít nhất một từ khóa của câu hỏi. Mở **Môi trường để tìm kết quả thử trên máy** dưới ô câu hỏi để ưu tiên lần thử có cùng công cụ, nền tảng và thiết bị. Chỉ những trường bạn nhập mới được đối chiếu. Trường thiếu dữ liệu hoặc có giá trị khác được ghi rõ. Một lần thất bại phù hợp với môi trường đang chọn vẫn cần xuất hiện để bạn đọc cảnh báo. Tối đa 5 mục xuất hiện, mỗi nguồn chỉ hiện một lần. Ghi chú chung của báo cáo được tách khỏi kết quả của từng nguồn. Các đối chiếu này dựa trên dữ liệu bạn nhập và chưa xác nhận khả năng tương thích thực tế.
 
 **Dữ liệu và quyền riêng tư.** Tên dự án, mục tiêu và ràng buộc nằm trong SQLite trên máy chạy server. Nút **Tìm trong dự án** không gọi dịch vụ tìm kiếm, AI hay Ollama. Bỏ chọn **Dùng hồ sơ** để loại hồ sơ công nghệ khỏi gợi ý và truy vấn trực tuyến. Với dự án có tên, sửa hồ sơ trong tùy chọn tìm kiếm chỉ có hiệu lực trong phiên, còn **Hồ sơ** trên thanh dự án cập nhật bản lưu. Các lịch đã tạo giữ bản sao hồ sơ ban đầu. Mọi dự án dùng chung Bookmark Trending. Dự án giúp tổ chức dữ liệu trên một máy, không cung cấp phân quyền giữa người dùng.
 
 **Nâng cấp từ V1.4.** Dừng server cũ và sao lưu thư mục `data/`. Chạy bản mới với cùng `data/history.db`, trình duyệt và cổng. Lần mở đầu tiên bổ sung trường dự án trong SQLite. Báo cáo, lịch và dữ liệu trình duyệt cũ thuộc **Chung**. Tạo dự án mới không tự chuyển hoặc xóa dữ liệu. Giữ lại thư mục `data/` khi thay mã nguồn bằng bản ZIP.
+
+### Ghi kết quả và lịch sử thử nghiệm
+
+1. Mở một báo cáo, chọn nguồn trong **Kết quả thử của bạn** hoặc chọn **Ghi chú chung**. Nhập phiên bản công cụ, ngày thử và ghi chú để lần sau có thể tái hiện. Phần môi trường gồm runtime/toolchain, nền tảng và thiết bị/hệ điều hành. Ví dụ, ghi phiên bản Unity và Luna đang dùng, `WebGL`, cùng thiết bị Android đã thử.
+2. Chọn kết quả **Chưa thử**, **Thành công**, **Thành công một phần**, **Thất bại** hoặc **Chưa kết luận**. Dấu **Tôi đã kiểm chứng kết quả này** xác nhận ghi nhận của bạn. Một lần thất bại cũng có thể được kiểm chứng.
+3. Thêm tối đa 8 số đo, mỗi dòng có tên, đơn vị, giá trị trước/sau và chiều mong muốn giảm, tăng hoặc trung lập. Dùng cùng đơn vị và cùng điều kiện đo cho một dòng. Ví dụ giả định, build từ `7.2` xuống `4.8 MB` có chênh lệch `−2.4 MB`, khoảng `−33.3%`. Khi giá trị trước bằng 0, hệ thống chỉ hiện chênh lệch tuyệt đối. Phần trăm thay đổi và chiều mong muốn giúp đọc số đo, còn kết luận do bạn chọn.
+4. Bấm **Lưu báo cáo và kết quả thử**. Khi kết quả thay đổi, hệ thống thêm một bản ghi lịch sử và giữ nguyên các bản đã lưu trước đó. Chỉ sửa tiêu đề hoặc nội dung báo cáo sẽ giữ nguyên lịch sử thử. Chọn **Lần thử mới** để ghi một lần chạy khác, kể cả khi kết quả giống lần trước. Nếu tab khác vừa cập nhật lần thử, hệ thống yêu cầu mở lại báo cáo trước khi lưu để tránh ghi đè kết quả mới.
+5. Mở lịch sử để xem lại kết quả, phiên bản, môi trường và số đo của từng lần. **Dùng làm mẫu** chép một lần cũ vào bản nháp mới để bạn sửa rồi lưu. Chuyển báo cáo sang dự án khác sẽ chuyển cùng toàn bộ lịch sử của nó.
+
+**Dữ liệu cũ.** Khi mở V2.1 bằng cơ sở dữ liệu V2.0, phiên bản, ghi chú và trạng thái xác nhận được giữ lại trong lịch sử. Các mục đã có nội dung hoặc đã xác nhận mang kết quả **Chưa kết luận**. Ngày thử và môi trường chưa từng nhập tiếp tục để trống. Hệ thống không suy kết quả từ câu chữ trong ghi chú.
+
+Kết quả, số đo, môi trường và lịch sử nằm trên máy, được lưu riêng theo báo cáo và nguồn. Chúng phục vụ tra cứu và gợi ý cục bộ, không được gửi trong yêu cầu AI tạo báo cáo. Công cụ không tự chạy phần mềm hoặc đo dự án thay bạn. Hãy lưu bản nháp trước khi tải lại trang.
 
 ### Theo dõi truy vấn Discovery
 
@@ -408,7 +420,7 @@ Chạy `python scripts/benchmark_discovery.py` để [đánh giá thứ hạng D
 1. Trên thẻ GitHub, chọn **Thêm vào Bookmark** để lưu chung với Trending. Trong **Nghiên cứu của tôi → Đã lưu**, chọn bộ lọc **Bookmark Trending** để mở các repo đã lưu. Bạn vẫn có thể lưu riêng các bài viết và repo trên trình duyệt.
 2. Đánh dấu 2–3 mục rồi bấm **So sánh** để đọc mô tả, README, từ khóa khớp và giới hạn tương thích cạnh nhau. Trường thiếu dữ liệu được ghi rõ.
 3. Bấm **Tạo báo cáo**. Khi chưa chọn mục, dashboard lấy tối đa 12 kết quả đang hiển thị. Bấm `[S1]`, `[S2]` trong bản đọc để xem trích đoạn đã lưu và liên kết gốc. Chọn **Sửa Markdown** nếu cần biên tập.
-4. Chọn từng nguồn trong **Kết quả thử của bạn**, nhập phiên bản và ghi lại cách thử, kết quả đo. Chỉ đánh dấu **Tôi đã kiểm chứng kết quả này** sau khi kiểm tra. Khi đổi phiên bản hoặc ghi chú, giao diện bỏ dấu xác nhận để bạn kiểm tra lại. Có thể lưu ghi chú chung cho cả báo cáo.
+4. Chọn từng nguồn trong **Kết quả thử của bạn**, nhập phiên bản, môi trường, kết luận và số đo theo [hướng dẫn ghi kết quả thử](#ghi-kết-quả-và-lịch-sử-thử-nghiệm). Chỉ đánh dấu **Tôi đã kiểm chứng kết quả này** sau khi kiểm tra. Khi sửa dữ liệu thử, giao diện bỏ dấu xác nhận để bạn kiểm tra lại. Có thể lưu ghi chú chung cho cả báo cáo.
 5. Bấm **Lưu báo cáo và kết quả thử**. Sau khi mở lại server, dùng **Báo cáo liên quan** trong Discovery, **Báo cáo** trên thẻ Trending hoặc **Tìm báo cáo** trong thư viện. **Mở lại các nguồn** khôi phục trích đoạn đã lưu để so sánh, không tải lại GitHub.
 
 Khi bạn bật AI và xác nhận tạo báo cáo, dashboard gửi mục tiêu, tiêu đề và trích đoạn của các nguồn đã chọn cho nhà cung cấp một lần. AI chọn trích đoạn nguyên văn. Nếu mã nguồn sai hoặc văn bản khác đoạn đã cung cấp, hệ thống dùng trích đoạn cục bộ cho nguồn đó. Các suy luận AI trên thẻ tìm kiếm vẫn cần kiểm tra. Phiên bản, ghi chú thử và trạng thái xác nhận được lưu riêng, không đưa vào yêu cầu tạo báo cáo. Báo cáo cũ giữ nội dung và ghi chú đã lưu, có thể thiếu bản chụp nguồn.

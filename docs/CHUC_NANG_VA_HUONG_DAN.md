@@ -1,6 +1,6 @@
 # GitHub Trending Analyzer — Chức năng và hướng dẫn
 
-Bản V2.0 tổ chức nghiên cứu theo dự án và gợi ý nguồn, ghi chú, kết quả thử từ thư viện trên máy.
+Bản V2.1 bổ sung kết luận, số đo, môi trường và lịch sử nhiều lần thử cho từng nguồn trong dự án. Gợi ý từ thư viện dùng những ghi nhận này để giúp bạn chọn lần thử cần xem lại.
 
 ## 1. Mục đích
 
@@ -38,7 +38,7 @@ Server chỉ chạy trên máy local. File HTML xuất riêng không thay thế 
 
 ## 3. Tìm project trên dashboard
 
-Trên dashboard V2.0, chọn **Trending** để tìm repo. Mở **Tùy chọn** để đổi nguồn, kỳ, ngôn ngữ, giới hạn và AI. **Bộ lọc và công cụ** chứa các bộ lọc sau khi tải, watchlist, lịch sử repo và tùy chọn biểu đồ. Nút **Tìm theo nhu cầu** chuyển từ khóa đang nhập sang **AI Discovery** để bạn bổ sung ngữ cảnh rồi nhấn **Ctrl + Enter**.
+Trên dashboard V2.1, chọn **Trending** để tìm repo. Mở **Tùy chọn** để đổi nguồn, kỳ, ngôn ngữ, giới hạn và AI. **Bộ lọc và công cụ** chứa các bộ lọc sau khi tải, watchlist, lịch sử repo và tùy chọn biểu đồ. Nút **Tìm theo nhu cầu** chuyển từ khóa đang nhập sang **AI Discovery** để bạn bổ sung ngữ cảnh rồi nhấn **Ctrl + Enter**.
 
 Trong **AI Discovery**, chọn **＋ Dự án mới** để tách hồ sơ công nghệ, báo cáo, kết quả thử và lịch của từng dự án. Mở **Báo cáo → ＋ Ghi chú mới** để lưu một cách làm. **Tìm trong dự án** tra cứu thư viện trên máy theo câu hỏi hoặc mục tiêu đã lưu. **Tìm giải pháp** gửi truy vấn đến các nguồn đã chọn. Mục tiêu riêng và ràng buộc chỉ dùng trên máy. Tất cả dự án dùng chung Bookmark Trending.
 
@@ -162,6 +162,37 @@ nhắc đến sản phẩm thương mại chưa đủ để kết luận về gi
 Để [so sánh và lưu kết quả thử](../README.md#từ-kết-quả-tìm-kiếm-đến-kết-quả-thử),
 mở AI Discovery trên dashboard chạy bằng `--serve`. Mã trích dẫn trong mỗi
 báo cáo được đánh lại theo thứ tự nguồn của chính báo cáo đó.
+
+### Kết quả và lịch sử thử nghiệm V2.1
+
+Trong báo cáo, chọn từng nguồn hoặc **Ghi chú chung** rồi điền phiên bản,
+ngày thử và môi trường. Môi trường gồm runtime/toolchain như phiên bản Unity
+và Luna, nền tảng như WebGL, cùng thiết bị/hệ điều hành đã thử. Kết luận có
+5 mức gồm chưa thử, thành công, thành công một phần, thất bại và chưa kết luận.
+Trạng thái **đã kiểm chứng** xác nhận ghi nhận của bạn, kể cả lần thất bại.
+
+Thêm tối đa 8 số đo trước/sau với tên, đơn vị và chiều mong muốn tăng, giảm
+hoặc trung lập. Hệ thống tính chênh lệch tuyệt đối và phần trăm thay đổi.
+Nếu mốc trước bằng 0 thì phần trăm để trống. Một dòng đo cần dùng cùng đơn
+vị và điều kiện thử. Bạn tự chọn kết luận sau khi xem số đo.
+
+Lưu thay đổi của kết quả thử sẽ thêm bản ghi lịch sử. Những bản đã lưu
+được giữ nguyên. Chỉ sửa tiêu đề hoặc nội dung báo cáo sẽ giữ nguyên lịch
+sử thử. **Lần thử mới** cho phép ghi lại một lần chạy khác. Mở lịch sử rồi
+chọn **Dùng làm mẫu** để chép bản cũ vào một bản nháp mới. Khi tab khác
+vừa lưu kết quả mới, bạn cần mở lại báo cáo trước khi lưu tiếp.
+
+Mở **Môi trường để tìm kết quả thử trên máy** dưới ô câu hỏi để bổ sung
+công cụ, nền tảng và thiết bị. Gợi ý trong dự án đối chiếu những trường
+bạn nhập với các lần thử đã lưu. Trường chưa biết hoặc khác môi trường hiện rõ để bạn kiểm tra.
+Kết quả chung của báo cáo và kết quả từng nguồn được lưu riêng. Ghi nhận
+này chưa xác nhận công cụ tương thích với một môi trường khác.
+
+Khi nâng cấp từ V2.0, dữ liệu thử cũ được giữ lại trong lịch sử. Mục đã có
+nội dung hoặc đã kiểm chứng mang kết luận **Chưa kết luận**, còn ngày và
+môi trường chưa biết tiếp tục để trống. Dữ liệu này nằm trên máy và không
+được gửi trong yêu cầu AI tạo báo cáo. Công cụ không tự chạy phần mềm hay
+đo dự án. [Xem các bước nhập kết quả và ví dụ số đo](../README.md#ghi-kết-quả-và-lịch-sử-thử-nghiệm).
 
 ### Phân tích thường và sâu
 
@@ -291,6 +322,7 @@ Server nhận tối đa 2 request phân tích cùng lúc; lượt dư nhận th�
 | `src/html_dashboard.py`, `src/formatter.py` | Dashboard, terminal, Markdown |
 | `src/discovery.html`, `src/discovery_workspace.py` | Discovery, nguồn đã lưu, báo cáo, kết quả thử |
 | `src/discovery_projects.js`, `src/discovery_recommendations.py` | Chọn dự án, quản lý hồ sơ và tìm gợi ý từ thư viện trên máy |
+| `src/discovery_trials.js`, `src/discovery_trials.py` | Nhập kết quả, số đo, môi trường và lưu lịch sử thử nghiệm |
 | `src/discovery_tracking.js`, `src/discovery_tracking.py` | Theo dõi truy vấn và nhật ký thay đổi trong SQLite |
 | `tests/` | Kiểm tra tự động |
 
