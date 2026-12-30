@@ -42,4 +42,4 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Run dashboard UI tests
-        run: node --test tests/test_discovery_backup_ui.js tests/test_discovery_releases_ui.js
+        run: node --test tests/test_discovery_backup_ui.js tests/test_discovery_releases_ui.js tests/test_discovery_review_ui.js

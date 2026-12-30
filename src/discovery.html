@@ -95,7 +95,7 @@ body.discovering :is(#compareDock,#mainSubtitle,.header-top>div:last-child) {dis
 #dExamples button {border-radius:20px;background:none;font-size:13px;color:#bacce3;padding:5px 12px}
 #dExamples button:last-child {margin-left:auto}
 #dStatus:not(:empty) {margin:16px 0 0;line-height:1.6;padding:10px 14px;background:#122338;border:1px solid #223f61;border-radius:9px}
-#dSpaces {display:grid;gap:10px;grid-template-columns:repeat(4,minmax(0,1fr));margin:18px 0 24px}
+#dSpaces {display:grid;gap:10px;grid-template-columns:repeat(5,minmax(0,1fr));margin:18px 0 24px}
 #dSpaces button {text-align:left;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:14px;background:#121a25;font-weight:600;color:#b5c5d8}
 #dSpaces button[aria-pressed=true] {background:#112740;color:#91c6ff;border-color:#468bd7}
 #dSpaces span {font-size:13px;background:#263448;border-radius:6px;padding:1px 7px;color:#d5e8ff}
@@ -108,6 +108,9 @@ body.discovering :is(#compareDock,#mainSubtitle,.header-top>div:last-child) {dis
 #dTracking .dcard .drow {margin:10px 0}
 #dTracking .dcard button {padding:6px 10px}
 #dTracking .dchanges a {font-size:14px;flex:1 1 200px}
+#dReviewList .dcard small {display:block;line-height:1.65}
+#dReviewList .dcard p {white-space:pre-wrap;line-height:1.65}
+#dReviewStatus {line-height:1.65;margin:12px 0}
 .dchanges>button {margin:0 8px 5px 0}
 #dFilters {gap:10px}
 #dFilters>small:last-child {flex-basis:100%}
@@ -315,6 +318,7 @@ body.discovering :is(#compareDock,#mainSubtitle,.header-top>div:last-child) {dis
       <button id="dSaved">Đã lưu <span id="dSavedCount">–</span></button>
       <button id="dReports">Báo cáo <span id="dNotesCount">–</span></button>
       <button id="dUpdates">Theo dõi <span id="dWatchesCount">–</span></button>
+      <button id="dReview">Cần đối chiếu <span id="dReviewCount">–</span></button>
       <button id="dHistory">Lịch sử tìm <span id="dHistoryCount">–</span></button>
     </nav>
   </div>
@@ -394,6 +398,13 @@ body.discovering :is(#compareDock,#mainSubtitle,.header-top>div:last-child) {dis
     <div id="dManualList"></div>
   </section>
   <section id="dHistoryList" hidden></section>
+  <section id="dReviewPanel" hidden aria-labelledby="dReviewTitle">
+    <div class="dheading"><h3 id="dReviewTitle">Kết quả thử cần đối chiếu</h3><button type="button" id="dReviewRefresh">Làm mới đối chiếu</button></div>
+    <p class="dmuted">Đối chiếu lần thử gần nhất có kết quả với release đã lưu trong dự án. Tag khác chưa chứng minh bản nào mới hơn hoặc tương thích. Danh sách chỉ đọc dữ liệu trên máy, không gọi GitHub hoặc AI.</p>
+    <p id="dReviewStatus" role="status" aria-live="polite"></p>
+    <div id="dReviewList"></div>
+    <button type="button" id="dReviewMore" hidden>Xem thêm</button>
+  </section>
   <section id="dNotebook" hidden>
     <div class="dheading"><h3>Thư viện báo cáo</h3><button id="dAddNote" class="dplain">＋ Ghi chú mới</button></div>
     <form id="dFindForm" class="drow"><input id="dLookup" type="search" maxlength="300" aria-label="Tìm báo cáo" placeholder="Tìm trong báo cáo, phiên bản và ghi chú thử…"><button type="submit" id="dFind">Tìm báo cáo</button></form>
@@ -496,13 +507,14 @@ document.addEventListener('DOMContentLoaded', () => {
     return data;
   }
   const sourceBoxes = [...$('dSources').querySelectorAll('input')];
-  const spaces = {workspace:'dSaved',reports:'dReports',tracking:'dUpdates',history:'dHistory'};
+  const spaces = {workspace:'dSaved',reports:'dReports',tracking:'dUpdates',review:'dReview',history:'dHistory'};
   let page='', lastSearch=null, overview={sources:{}}, visit=0;
   function go(target, push=true) {
     const research=Object.hasOwn(spaces,target), home=target==='trending';
     if(!research&&!home&&target!=='discovery')return go('trending',false);
     if(page==='discovery'&&target!==page)rememberSearch();
     const previous=page;
+    if(previous==='review'&&target!==previous)review.reset();
     projects.hideSuggestions();
     page=target;visit++;
     if(push && location.hash!=='#'+target)history.pushState(null,'','#'+target);
@@ -515,6 +527,7 @@ document.addEventListener('DOMContentLoaded', () => {
     $('dNotebook').hidden=target!=='reports';
     $('dTracking').hidden=target!=='tracking';
     $('dHistoryList').hidden=target!=='history';
+    $('dReviewPanel').hidden=target!=='review';
     for(const [id,on] of [['dHome',home],['dOpen',target==='discovery'],['dWorkspace',research]])$(id).setAttribute('aria-pressed',on);
     for(const [key,id] of Object.entries(spaces))$(id).setAttribute('aria-pressed',target===key);
     status('');
@@ -535,6 +548,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if(target==='history')showHistory();
       if(target==='reports')findNotes(lookupUrl).catch(err=>{if(err.name!=='AbortError')status(err.message)});
       if(target==='tracking')tracking.render();
+      if(target==='review')review.render();
     }
   }
   for(const [key,id] of Object.entries(spaces))$(id).onclick=()=>go(key);
@@ -790,6 +804,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if(page==='workspace')render();
     }).catch(()=>{if(ticket===visit)$('dOverview').textContent='Chưa đọc được thống kê báo cáo.'});
     if(page!=='tracking')tracking.counts();
+    if(page!=='review')review.counts();
   }
   function showSaved(){
     display(collection(),'',true);
@@ -943,6 +958,30 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
   releaseStatus=createDiscoveryReleaseStatus({$,request,status,tracking});
+  let reviewOpenState='';
+  function editorState(){
+    return JSON.stringify([projects.revision,reportId,dirty,$('dTitle').value,$('dBody').value,
+      $('dTrialSource').value,trials]);
+  }
+  const review=createDiscoveryReview({$,request,status,
+    canOpen(){
+      if(replaceDraft())return false;
+      reviewOpenState=editorState();return true;
+    },
+    openNote(note,sid,tag,attemptId){
+      if(reviewOpenState!==editorState()||$('dStore').disabled){
+        status('Nội dung đang mở đã thay đổi. Hãy bấm lại mục cần đối chiếu để tiếp tục.');return false;
+      }
+      if(!note.sources?.some(source=>source.id===sid)){
+        status('Nguồn không còn trong báo cáo. Hãy làm mới danh sách đối chiếu.');return false;
+      }
+      lookupUrl='';$('dLookup').value='';go('reports');edit(note);chooseSource(sid);
+      $('dTrialSource').focus();
+      if(tag!==null&&tag!==undefined)return trialEditor.startReleaseTrial(tag);
+      if(attemptId)trialEditor.openAttempt(attemptId);
+      return true;
+    }
+  });
   let backup=null;
   const projects=createDiscoveryProjects({$,request,load,save,status,measurementText:trialEditor.measurementText,
     canSwitch(){
@@ -964,7 +1003,7 @@ document.addEventListener('DOMContentLoaded', () => {
       for(const id of ['dPreview','dEvidence','dNotes','dHistoryList','dTrialSource','dOverview'])$(id).replaceChildren();
       $('dNotesCount').textContent='–';$('dUse').checked=true;
       $('dMode').value='deep';sourceBoxes.forEach(b=>b.checked=b.defaultChecked);
-      resetAI('heuristic');tracking.reset();releaseStatus.reset();display([], '');
+      resetAI('heuristic');tracking.reset();releaseStatus.reset();review.reset();display([], '');
       go(target,false);
       if(target==='discovery')tracking.counts();
     },

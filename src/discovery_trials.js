@@ -132,6 +132,19 @@ function createDiscoveryTrials({$,request,status,getReportId,getSourceId,getValu
     setValue(value);draw(value);$('dTrialStatus').textContent='Bản nháp mới. Các lần đã lưu vẫn giữ nguyên trong lịch sử.';
     $('dTrialOutcome').focus();
   };
+  function startReleaseTrial(tag){
+    if(typeof tag!=='string'||!tag.trim()||tag.length>120||/[\x00-\x1f\x7f-\x9f]/.test(tag)){
+      status('Tag release không thể dùng trong trường phiên bản thử (tối đa 120 ký tự). Nhập phiên bản phù hợp trước khi lưu.');
+      return false;
+    }
+    if(hasUnsaved()&&!confirm('Tạo bản nháp thử lại với release này? Nội dung chưa lưu của mục đang chọn sẽ được thay thế.'))return false;
+    const previous=getValue(), value={...trial(),version:tag,base_attempt_id:previous.base_attempt_id,
+      attempt_id:previous.attempt_id,attempts:previous.attempts,new_attempt:true,
+      environment:structuredClone(previous.environment)};
+    setValue(value);draw(value);
+    $('dTrialStatus').textContent='Đã tạo bản nháp thử lại với tag release. Nhập ngày thử thực tế, kết quả và kiểm chứng trước khi lưu báo cáo. Chưa lưu tự động.';
+    $('dTrialDate').focus();return true;
+  }
   $('dTrialHistory').ontoggle=()=>{if($('dTrialHistory').open&&!loaded.length&&report&&!historyBusy)loadHistory()};
   $('dMoreTrials').onclick=()=>loadHistory(!!loaded.length&&!!nextBefore);
   function show(value){
@@ -157,5 +170,5 @@ function createDiscoveryTrials({$,request,status,getReportId,getSourceId,getValu
     if(card){card.style.borderColor='#75b5ee';card.scrollIntoView({block:'nearest'})}
     else status('Không còn thấy bản ghi lần thử này. Hãy tải lại thư viện.');
   }
-  return {trial,show,read,openAttempt,measurementText};
+  return {trial,show,read,openAttempt,measurementText,startReleaseTrial};
 }

@@ -1,6 +1,6 @@
 # GitHub Trending Analyzer — Chức năng và hướng dẫn
 
-Bản V2.3 bổ sung theo dõi release ổn định của repo GitHub và đối chiếu với phiên bản, ngày thử đã lưu. Sao lưu JSON giữ cả lịch release, mốc và thay đổi; lịch nhập vào vẫn tạm dừng. Bản này đọc được tệp sao lưu V2.2.
+Bản V2.4 bổ sung danh sách **Cần đối chiếu** theo từng dự án: xem lại kết quả thử theo release GitHub đã lưu và tạo bản nháp thử lại. Tính năng đọc dữ liệu cục bộ, không tự chạy thử hoặc lưu kết quả. Định dạng sao lưu giữ nguyên như V2.3 và tiếp tục đọc tệp V2.2.
 
 ## 1. Mục đích
 
@@ -38,7 +38,7 @@ Server chỉ chạy trên máy local. File HTML xuất riêng không thay thế 
 
 ## 3. Tìm project trên dashboard
 
-Trên dashboard V2.3, chọn **Trending** để tìm repo. Mở **Tùy chọn** để đổi nguồn, kỳ, ngôn ngữ, giới hạn và AI. **Bộ lọc và công cụ** chứa các bộ lọc sau khi tải, watchlist, lịch sử repo và tùy chọn biểu đồ. Nút **Tìm theo nhu cầu** chuyển từ khóa đang nhập sang **AI Discovery** để bạn bổ sung ngữ cảnh rồi nhấn **Ctrl + Enter**.
+Trên dashboard V2.4, chọn **Trending** để tìm repo. Mở **Tùy chọn** để đổi nguồn, kỳ, ngôn ngữ, giới hạn và AI. **Bộ lọc và công cụ** chứa các bộ lọc sau khi tải, watchlist, lịch sử repo và tùy chọn biểu đồ. Nút **Tìm theo nhu cầu** chuyển từ khóa đang nhập sang **AI Discovery** để bạn bổ sung ngữ cảnh rồi nhấn **Ctrl + Enter**.
 
 Trong **AI Discovery**, chọn **＋ Dự án mới** để tách hồ sơ công nghệ, báo cáo, kết quả thử và lịch của từng dự án. Mở **Báo cáo → ＋ Ghi chú mới** để lưu một cách làm. **Tìm trong dự án** tra cứu thư viện trên máy theo câu hỏi hoặc mục tiêu đã lưu. **Tìm giải pháp** gửi truy vấn đến các nguồn đã chọn. Mục tiêu riêng và ràng buộc chỉ dùng trên máy. Tất cả dự án dùng chung Bookmark Trending.
 
@@ -221,9 +221,11 @@ trong bản sao. Xuất, xem trước và khôi phục không gọi AI hay ngu�
 Đây là tệp dữ liệu một dự án; ZIP ở cuối hướng dẫn chứa mã nguồn ứng dụng.
 [Xem các bước sao lưu và khôi phục](../README.md#sao-lưu-và-khôi-phục-dự-án).
 
-V2.3 xuất định dạng JSON 2, tiếp tục nhập định dạng 1 của V2.2. Tệp
+V2.4 tiếp tục xuất định dạng JSON 2 của V2.3 và nhập định dạng 1 của V2.2. Tệp
 định dạng 2 cần ứng dụng V2.3 trở lên. Lịch release được giữ cùng mốc,
 lần đọc thành công gần nhất và sự kiện, rồi tạm dừng khi khôi phục.
+Danh sách **Cần đối chiếu** được tính lại từ dữ liệu này; V2.4 không đổi
+cấu trúc SQLite hoặc định dạng sao lưu.
 
 ### Theo dõi phiên bản V2.3
 
@@ -251,6 +253,36 @@ của server. Nội dung thử, hồ sơ và ghi chú ở trên máy. Xem đối
 báo cáo không phát sinh request GitHub hoặc AI. Nhắc nhở xuất hiện trên
 dashboard, không gửi webhook hoặc thông báo hệ điều hành.
 [Xem hướng dẫn theo dõi phiên bản](../README.md#theo-dõi-phiên-bản-github).
+
+### Kết quả thử cần đối chiếu V2.4
+
+Chọn **Nghiên cứu của tôi → Cần đối chiếu** (`/#review`) để đọc danh sách
+của dự án hiện tại, tối đa 25 mục mỗi lượt. **Xem thêm** đọc trang kế tiếp;
+**Làm mới đối chiếu** tính lại danh sách. Các thao tác này chỉ đọc dữ liệu
+trên máy, không gọi GitHub, AI hoặc chạy công cụ.
+
+Mỗi nguồn trong từng báo cáo dùng lần thử gần nhất có kết quả khác
+**Chưa thử**, kể cả **Chưa kết luận**. Nguồn xuất hiện nếu tag release đã
+đọc khác phiên bản đã thử, thiếu phiên bản, hoặc ngày phát hành sau ngày
+thử. Nếu tag trùng, thiếu ngày đơn thuần không tạo mục. Nguồn chưa có kết
+quả thử, ghi chú chung, nguồn ngoài repo GitHub hoặc chưa có bản release
+đọc thành công không được đưa vào. Cùng repo ở hai báo cáo vẫn có hai mục.
+Lịch tạm dừng hoặc kiểm tra lỗi tiếp tục dùng bản thành công gần nhất và
+hiện trạng thái, cảnh báo để bạn biết giới hạn của thông tin.
+
+**Mở kết quả thử** mở đúng báo cáo, nguồn và lần thử đang được đối chiếu.
+**Tạo bản nháp thử lại** lấy tag release đang lưu trên máy, giữ môi trường
+của mục đang mở và xóa ghi chú, số đo, ngày thử. Bản nháp có kết quả
+**Chưa thử**, chưa kiểm chứng và chưa tự lưu. Tag dài hơn 120 ký tự cần
+nhập phiên bản phù hợp bằng tay. Hãy thực sự chạy thử, ghi ngày, kết quả
+và bấm **Lưu báo cáo và kết quả thử** khi hoàn tất.
+
+Danh sách thay đổi theo lần thử mới nhất có kết quả. Lưu một kế hoạch
+**Chưa thử** không thay mốc cũ; đánh dấu sự kiện release đã đọc cũng không
+xóa mục cần đối chiếu. Mục biến mất khi kết quả thử mới không còn thỏa
+điều kiện xem lại. Tag khác không chứng minh bản nào mới hơn, phải nâng
+cấp hoặc tương thích. Kết luận cần dựa vào lần thử trên môi trường mục tiêu.
+[Xem các bước đối chiếu](../README.md#kết-quả-thử-cần-đối-chiếu).
 
 ### Phân tích thường và sâu
 
@@ -384,6 +416,7 @@ Server nhận tối đa 2 request phân tích cùng lúc; lượt dư nhận th�
 | `src/discovery_backup.js`, `src/discovery_backup.py` | Xuất, xem trước và khôi phục bản sao JSON của từng dự án |
 | `src/discovery_tracking.js`, `src/discovery_tracking.py` | Theo dõi truy vấn và nhật ký thay đổi trong SQLite |
 | `src/discovery_releases.js`, `src/discovery_releases.py` | Đọc release GitHub, theo dõi thay đổi và đối chiếu với lần thử đã lưu |
+| `src/discovery_review.js`, `src/discovery_review.py` | Danh sách kết quả thử cần đối chiếu theo từng dự án và mở bản nháp thử lại |
 | `tests/` | Kiểm tra tự động |
 
 Server kiểm tra Host/Origin local; không phục vụ file workspace hoặc key.

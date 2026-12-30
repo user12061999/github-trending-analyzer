@@ -203,6 +203,9 @@ def discover_projects(payload, use_ai=False, provider=None, model=None):
     if action == 'release_status':
         from src.discovery_releases import status
         return status(payload)
+    if action == 'review_list':
+        from src.discovery_review import listing
+        return listing(payload)
     if action in ('project_list', 'project_save', 'project_archive'):
         return discovery_workspace.projects(action, payload)
     if action == 'recommend':
@@ -684,7 +687,7 @@ def make_handler(use_ai=False, model=None, deep=False, refresh_cache=False, prov
                         raise ValueError('Dữ liệu tìm kiếm quá lớn.')
                     # Local navigation and schedule controls must remain available during searches.
                     if isinstance(payload, dict) and payload.get('action') in (
-                            'overview', 'get', 'move', 'recommend', 'trial_list', 'release_status', 'project_list', 'project_save', 'project_archive',
+                            'overview', 'get', 'move', 'recommend', 'trial_list', 'release_status', 'review_list', 'project_list', 'project_save', 'project_archive',
                             'track_list', 'track_get', 'track_add', 'track_delete', 'track_pause', 'track_read'):
                         self.send(200, discover_projects(payload))
                         return
