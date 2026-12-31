@@ -5,16 +5,17 @@ from pathlib import Path
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = 'github-trending-analyzer-v2.4'
+NAME = 'github-trending-analyzer-v2.5'
 
 
 def main():
     files = [ROOT / name for name in (
         'gh_trending.py', 'trending', 'start_dashboard.bat', 'README.md', '.env.example',
         'src/discovery.html', 'src/discovery_tracking.js', 'src/discovery_projects.js', 'src/discovery_trials.js',
-        'src/discovery_backup.js', 'src/discovery_releases.js', 'src/discovery_review.js',
+        'src/discovery_backup.js', 'src/discovery_releases.js', 'src/discovery_review.js', 'src/discovery_trial_comparison.js',
         'tests/test_discovery_backup_ui.js', 'tests/test_discovery_releases_ui.js',
-        'tests/test_discovery_review_ui.js', '.github/workflows/tests.yml',
+        'tests/test_discovery_review_ui.js', 'tests/test_discovery_trial_comparison.js',
+        'tests/test_discovery_trial_comparison_ui.js', '.github/workflows/tests.yml',
         'watchlist.json', 'SKILL.md', 'PROJECT_REVIEW.md', 'RESEARCH_SAMPLE_VI.md')]
     for folder, pattern in [('src', '*.py'), ('tests', '*.py'), ('docs', '*.md'), ('scripts', '*.py'), ('.agents/skills/github-trending-analyzer', '*.md')]:
         files.extend(sorted((ROOT / folder).rglob(pattern)))

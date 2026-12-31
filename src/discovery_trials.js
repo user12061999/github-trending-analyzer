@@ -1,5 +1,5 @@
 // Trial data stays local and is excluded from public source snapshots.
-function createDiscoveryTrials({$,request,status,getReportId,getSourceId,getValue,setValue,hasUnsaved}) {
+function createDiscoveryTrials({$,request,status,comparison,getReportId,getSourceId,getValue,setValue,hasUnsaved}) {
   const outcomes={untried:'Chưa thử',success:'Thành công',partial:'Thành công một phần',failure:'Thất bại',inconclusive:'Chưa kết luận'};
   const inputIds={version:'dVersion',notes:'dTrialNotes',verified:'dVerified',outcome:'dTrialOutcome',tested_at:'dTrialDate'};
   const envIds={runtime:'dTrialRuntime',platform:'dTrialPlatform',device:'dTrialDevice'};
@@ -91,7 +91,8 @@ function createDiscoveryTrials({$,request,status,getReportId,getSourceId,getValu
       if(operation!==historyRequest||revision!==ticket||getReportId()!==note||getSourceId()!==source)return false;
       loaded=more?[...loaded,...data.items]:data.items;nextBefore=data.next_before;
       $('dTrialHistoryTitle').textContent='Lịch sử lần thử · '+data.total+' bản ghi';
-      button.hidden=!nextBefore;button.textContent='Xem thêm';renderHistory();return true;
+      button.hidden=!nextBefore;button.textContent='Xem thêm';renderHistory();
+      comparison.update(loaded,!!nextBefore);return true;
     }catch(err){
       if(operation===historyRequest&&revision===ticket){
         $('dTrialHistoryError').textContent='Chưa đọc được lịch sử. '+err.message;$('dTrialHistoryError').hidden=false;
@@ -147,11 +148,16 @@ function createDiscoveryTrials({$,request,status,getReportId,getSourceId,getValu
   }
   $('dTrialHistory').ontoggle=()=>{if($('dTrialHistory').open&&!loaded.length&&report&&!historyBusy)loadHistory()};
   $('dMoreTrials').onclick=()=>loadHistory(!!loaded.length&&!!nextBefore);
-  function show(value){
-    ticket++;historyRequest++;historyBusy=0;report=getReportId();sid=getSourceId();loaded=[];nextBefore=null;
+  function reset(context){
+    ticket++;historyRequest++;historyBusy=0;report=0;sid='general';loaded=[];nextBefore=null;
+    comparison.reset(context);
     $('dTrialStatus').textContent='';$('dTrialHistoryList').replaceChildren();$('dMoreTrials').hidden=true;$('dMoreTrials').disabled=false;
     $('dTrialHistoryError').hidden=true;$('dTrialHistoryError').textContent='';
-    $('dTrialHistoryTitle').textContent='Lịch sử lần thử'+(value.attempts?' · '+value.attempts+' bản ghi':'');
+    $('dTrialHistoryTitle').textContent='Lịch sử lần thử';
+  }
+  function show(value,context){
+    reset(context);report=getReportId();sid=getSourceId();
+    if(value.attempts)$('dTrialHistoryTitle').textContent+=' · '+value.attempts+' bản ghi';
     if(!report)$('dTrialHistoryList').textContent='Lưu báo cáo để bắt đầu ghi lịch sử.';
     draw(value);
     if(report&&$('dTrialHistory').open)loadHistory();
@@ -170,5 +176,5 @@ function createDiscoveryTrials({$,request,status,getReportId,getSourceId,getValu
     if(card){card.style.borderColor='#75b5ee';card.scrollIntoView({block:'nearest'})}
     else status('Không còn thấy bản ghi lần thử này. Hãy tải lại thư viện.');
   }
-  return {trial,show,read,openAttempt,measurementText,startReleaseTrial};
+  return {trial,show,reset,read,openAttempt,measurementText,startReleaseTrial};
 }

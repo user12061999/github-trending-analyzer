@@ -234,10 +234,37 @@ body.discovering :is(#compareDock,#mainSubtitle,.header-top>div:last-child) {dis
 #dTrialHistory article small {display:block;line-height:1.6;white-space:pre-wrap}
 #dTrialHistory article .drow {margin-bottom:0}
 #dTrialHistory button {font-size:13px}
+#dTrialComparison {margin:10px 0 18px;padding:14px;border:1px solid #344962;border-radius:10px;background:#0f1824;line-height:1.55}
+#dTrialComparison h4 {font-size:15px;color:var(--text-bright)}
+#discovery #dTrialPicks {align-items:end;margin:8px 0}
+#dTrialPicks label {flex:1 1 200px;min-width:0;font-size:13px;color:#bdd0e5}
+#dTrialPicks select {display:block;width:100%;margin-top:4px;text-overflow:ellipsis}
+#dTrialCompareHint {margin-top:6px}
+#dTrialComparisonData p {margin:10px 0}
+#dTrialComparison table {width:100%;border-collapse:collapse;table-layout:fixed;margin-top:14px;font-size:13px}
+#dTrialComparison :is(th,td) {border-bottom:1px solid #293a4c;padding:8px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}
+#dTrialComparison thead {background:#1b2b40;color:#dce9fa}
+#dTrialComparison tbody th {color:#b6c6db;font-weight:500}
+#dTrialComparison .dTrialMetrics {font-variant-numeric:tabular-nums}
+#dTrialComparison .dTrialMetrics thead th:last-child {width:36%}
+#dTrialComparison .dTrial-better {color:#88dec9}
+#dTrialComparison .dTrial-worse {color:#ffac9f}
+#dTrialComparison .dTrial-unavailable {color:#f3bd68}
+#discovery #dTrialComparisonOutput .drow {margin-bottom:0}
 #dTrialStatus {color:#b8d9ff}
 #dRecallOptions {margin:12px 0;color:#adbed4}
 #dRecommendations small {white-space:pre-wrap}
 @media(max-width:700px){
+  #dTrialComparison {padding:10px}
+  #dTrialPicks label {flex-basis:100%}
+  #dTrialComparison :is(th,td) {padding:6px 4px}
+  #dTrialComparison .dTrialMetrics thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  #dTrialComparison .dTrialMetrics tbody tr {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid #344962}
+  #dTrialComparison .dTrialMetrics tbody :is(th,td) {border-bottom:0}
+  #dTrialComparison .dTrialMetrics tbody th {background:#1b2b40;color:#dce9fa}
+  #dTrialComparison .dTrialMetrics tbody :is(th,td:last-child) {grid-column:1 / -1}
+  #dTrialComparison .dTrialMetrics td:nth-child(2)::before {content:'A · ';color:#b6c6db}
+  #dTrialComparison .dTrialMetrics td:nth-child(3)::before {content:'B · ';color:#b6c6db}
   #dTrialEnvironment,#dRecallEnvironment {grid-template-columns:minmax(0,1fr)}
   #dMeasurements .dmeasure {grid-template-columns:repeat(2,minmax(0,1fr))}
   #dMeasurements .dmeasure label:first-child {grid-column:1 / -1}
@@ -434,7 +461,26 @@ body.discovering :is(#compareDock,#mainSubtitle,.header-top>div:last-child) {dis
       <p id="dTrialSummary"></p><span id="dTrialStatus" role="status"></span>
       <small>Ghi chú lưu riêng trên máy. Xác nhận chỉ áp dụng cho kết quả thử đang chọn.</small>
       <div class="drow"><button id="dStore">Lưu báo cáo và kết quả thử</button><button id="dDelete">Xóa báo cáo</button><span id="dNoteStatus" role="status"></span></div>
-      <details id="dTrialHistory"><summary id="dTrialHistoryTitle">Lịch sử lần thử</summary><p id="dTrialHistoryError" class="dwarn" role="status" hidden></p><div id="dTrialHistoryList"></div><button type="button" id="dMoreTrials" hidden>Xem thêm</button></details>
+      <details id="dTrialHistory">
+        <summary id="dTrialHistoryTitle">Lịch sử lần thử</summary>
+        <p id="dTrialHistoryError" class="dwarn" role="status" hidden></p>
+        <section id="dTrialComparison" aria-labelledby="dTrialComparisonTitle" hidden>
+          <h4 id="dTrialComparisonTitle">So sánh hai lần thử</h4>
+          <div class="drow" id="dTrialPicks">
+            <label>Mốc gốc (A)<select id="dTrialPickA"></select></label>
+            <label>Đối chiếu (B)<select id="dTrialPickB"></select></label>
+            <button type="button" id="dTrialSwap">Đổi vị trí</button>
+            <button type="button" class="dprimary" id="dTrialCompare" aria-controls="dTrialComparisonOutput">So sánh</button>
+          </div>
+          <p id="dTrialCompareHint" role="status" class="dmuted"></p>
+          <div id="dTrialComparisonOutput" hidden>
+            <div id="dTrialComparisonData"></div>
+            <div class="drow"><button type="button" id="dTrialExport">Tải Markdown</button><small>Tệp gồm ghi chú và môi trường đã lưu của cả hai lần thử.</small></div>
+          </div>
+        </section>
+        <div id="dTrialHistoryList"></div>
+        <button type="button" id="dMoreTrials" hidden>Xem thêm</button>
+      </details>
       <div class="drow" id="dMoveBar" hidden><label for="dMoveTarget">Chuyển tới</label><select id="dMoveTarget"></select><button id="dMove">Chuyển báo cáo</button></div>
     </div>
   </section>
@@ -623,15 +669,16 @@ document.addEventListener('DOMContentLoaded', () => {
   const settings = () => ({query:$('dQuery').value.trim(), mode:$('dMode').value, sources:sourceBoxes.filter(b=>b.checked).map(b=>b.value),use:$('dUse').checked});
   let rows=[], selected=new Set(), comparing=false, savedView=false;
   let visible=[], reportId=null, goal='';
-  let evidence=[], trials={}, dirty=false, lookupUrl='', releaseStatus=null;
-  const trialEditor=createDiscoveryTrials({$,request,status,getReportId:()=>reportId,
+  let evidence=[], trials={}, dirty=false, lookupUrl='', releaseStatus=null, savedTitle='';
+  const comparison=createDiscoveryTrialComparison({$,download:downloadTextFile});
+  const trialEditor=createDiscoveryTrials({$,request,status,comparison,getReportId:()=>reportId,
     getSourceId:()=>$('dTrialSource').value,getValue:()=>trials[$('dTrialSource').value],hasUnsaved:()=>dirty,
     setValue(value){trials[$('dTrialSource').value]=value;dirty=true;$('dNoteStatus').textContent='Có thay đổi chưa lưu.'}
   });
   function chooseSource(id) {
     const source=evidence.find(r=>r.id===id), result=trials[id];
     $('dTrialSource').value=id;
-    trialEditor.show(result);
+    trialEditor.show(result,{reportTitle:savedTitle,sourceTitle:source?'['+id+'] '+source.title:'Ghi chú chung'});
     releaseStatus?.show(source,reportId);
     const panel=$('dEvidence');panel.replaceChildren();panel.hidden=!source;
     if(!source)return;
@@ -665,7 +712,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if(e.target.dataset.ref){chooseSource(e.target.dataset.ref);$('dEvidence').focus()}
   };
   function edit(note) {
-    reportId=note.id??null;dirty=!reportId;
+    reportId=note.id??null;dirty=!reportId;savedTitle=note.title;
     evidence=[];trials={general:trialEditor.trial(note)};
     const trialKeys=['version','notes','verified','outcome','tested_at','environment','measurements','base_attempt_id',
       'new_attempt','attempt_id','attempts','origin','recorded_at'];
@@ -745,12 +792,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const target=$('dMoveTarget').selectedOptions[0];
       if(!reportId||!target||!confirm('Chuyển báo cáo và toàn bộ kết quả thử sang '+target.textContent+'?'))return;
       await request({action:'move',id:reportId,target_project_id:Number(target.value)});
-      reportId=null;releaseStatus.reset();$('dEditor').hidden=true;status('Đã chuyển báo cáo sang '+target.textContent+'.');
+      reportId=null;trialEditor.reset();releaseStatus.reset();$('dEditor').hidden=true;status('Đã chuyển báo cáo sang '+target.textContent+'.');
       updateCounts();await findNotes(lookupUrl);
     },
     async dDelete(){
       if(!reportId||!confirm('Xóa báo cáo này khỏi thư viện?'))return;
-      await request({action:'delete',id:reportId});reportId=null;releaseStatus.reset();$('dEditor').hidden=true;
+      await request({action:'delete',id:reportId});reportId=null;trialEditor.reset();releaseStatus.reset();$('dEditor').hidden=true;
       dirty=false;status('Đã xóa báo cáo.');updateCounts();await findNotes(lookupUrl);
     }
   };
@@ -996,7 +1043,7 @@ document.addEventListener('DOMContentLoaded', () => {
       // draft over to another project's editor. Browser collections stay scoped.
       const target=page;
       page='';lastSearch=null;overview={sources:{}};lookupUrl='';findTicket++;
-      dirty=false;reportId=null;trials={};evidence=[];
+      dirty=false;reportId=null;trials={};evidence=[];savedTitle='';trialEditor.reset();
       $('dEditor').hidden=true;$('dRun').disabled=false;
       for(const id of ['dQuery','dLookup','dTitle','dBody','dVersion','dTrialNotes','dSavedSearch','dLocation','dProof',
         'dRecallRuntime','dRecallPlatform','dRecallDevice'])$(id).value='';

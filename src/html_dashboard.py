@@ -25,7 +25,8 @@ def generate_html_dashboard(analyses: List[RepoAnalysis], timeframe: str = "dail
     discovery = ''
     if search_endpoint:
         scripts = '\n'.join(Path(__file__).with_name(name).read_text(encoding='utf-8')
-                            for name in ('discovery_tracking.js', 'discovery_trials.js', 'discovery_projects.js', 'discovery_backup.js', 'discovery_releases.js', 'discovery_review.js'))
+                            for name in ('discovery_tracking.js', 'discovery_trial_comparison.js', 'discovery_trials.js',
+                                         'discovery_projects.js', 'discovery_backup.js', 'discovery_releases.js', 'discovery_review.js'))
         discovery = f'<script>{scripts}</script>' + Path(__file__).with_name('discovery.html').read_text(encoding='utf-8')
     html = rf"""<!DOCTYPE html>
 <html lang="vi">

@@ -10,7 +10,8 @@ Tạo bản ZIP mã nguồn: `python3 scripts/package_release.py` (đầu ra tro
 
 ## ✨ Tính năng nổi bật
 
-- **V2.4 · Danh sách cần đối chiếu** tập hợp các kết quả thử cần xem lại theo release đã lưu trong từng dự án. Mở đúng lần thử hoặc tạo bản nháp thử lại, rồi tự chạy thử và ghi kết quả. [Cần đối chiếu](#kết-quả-thử-cần-đối-chiếu).
+- **V2.5 · [So sánh hai lần thử](#so-sánh-hai-lần-thử)** giúp bạn xem phiên bản, môi trường và số đo cạnh nhau, kiểm tra mức thay đổi rồi tải kết quả dưới dạng Markdown.
+- **[Cần đối chiếu](#kết-quả-thử-cần-đối-chiếu)** tập hợp các kết quả thử cần xem lại theo release đã lưu trong từng dự án. Bạn có thể mở kết quả cũ, tiếp tục kế hoạch đã lưu hoặc tạo bản nháp thử lại.
 - **Theo dõi phiên bản GitHub** ghi nhận thay đổi release ổn định của repo đã chọn, rồi đối chiếu với phiên bản và ngày thử đã lưu. [Theo dõi phiên bản](#theo-dõi-phiên-bản-github).
 - **V2.2 · Sao lưu và khôi phục dự án** chuyển báo cáo, nguồn, toàn bộ lịch sử thử và lịch theo dõi sang một dự án mới bằng tệp JSON. Có xem trước nội dung trước khi khôi phục. [Sao lưu dự án](#sao-lưu-và-khôi-phục-dự-án).
 - **Kết quả và lịch sử thử nghiệm** lưu kết luận, môi trường và số đo trước/sau cho từng lần thử, rồi dùng những ghi nhận đó để gợi ý nguồn trong dự án. Chạy `python gh_trending.py --serve` rồi mở `/#discovery`. [Ghi kết quả thử](#ghi-kết-quả-và-lịch-sử-thử-nghiệm) · [Tạo dự án](#nghiên-cứu-theo-dự-án).
@@ -240,9 +241,13 @@ Trên Windows có thể dùng `python scripts/test_offline.py`. Lệnh này ch�
 
 Cả hai cách chạy đều dùng vùng lưu trữ tạm cho các kiểm thử có ghi dữ liệu. Khi viết test gọi bộ phân tích hoặc server với đường dẫn mặc định, kế thừa `IsolatedStorageTestCase` trong [tests/storage.py](tests/storage.py). Nếu tự định nghĩa `setUp()`, gọi `super().setUp()` trước để chuyển SQLite, cache và watchlist sang thư mục riêng của từng test, kể cả khi dùng nhiều luồng.
 
-[GitHub Actions](.github/workflows/tests.yml) tự chạy bộ kiểm thử offline trên Linux và Windows với Python 3.11 và 3.14, cùng kiểm thử JavaScript của sao lưu, theo dõi release và danh sách cần đối chiếu bằng Node.js 24, khi push hoặc mở/cập nhật pull request. Có thể chạy thủ công từ mục **Actions → Offline tests → Run workflow**. Bộ kiểm thử Python cần phiên bản 3.11 trở lên vì dùng `unittest.TestCase.enterContext`; không cần cài package hoặc cấu hình API key.
+[GitHub Actions](.github/workflows/tests.yml) chạy kiểm thử offline trên Linux và Windows với Python 3.11 và 3.14 khi push hoặc mở/cập nhật pull request. Node.js 24 kiểm tra các chức năng sao lưu, theo dõi release, đối chiếu và so sánh lần thử. Có thể chạy thủ công từ mục **Actions → Offline tests → Run workflow**. Bộ kiểm thử Python cần phiên bản 3.11 trở lên vì dùng `unittest.TestCase.enterContext`. Không cần cài package hoặc cấu hình API key.
 
-Kiểm thử JavaScript dùng thư viện chuẩn của Node.js: `node --test tests/test_discovery_backup_ui.js tests/test_discovery_releases_ui.js tests/test_discovery_review_ui.js`. Node.js chỉ cần khi phát triển/chạy kiểm thử JavaScript; ứng dụng vẫn chạy bằng Python mà không cần package ngoài.
+Chạy bộ kiểm thử JavaScript bằng lệnh sau. Ứng dụng chỉ cần Python để chạy.
+
+```bash
+node --test tests/test_discovery_backup_ui.js tests/test_discovery_releases_ui.js tests/test_discovery_review_ui.js tests/test_discovery_trial_comparison.js tests/test_discovery_trial_comparison_ui.js
+```
 
 ## Phân tích nội dung sâu
 
@@ -339,7 +344,7 @@ có đường gọi riêng. Trending mặc định tắt AI, không khôi phục
 Dashboard HTML xuất bằng `--web` vẫn là snapshot và chỉ lọc dữ liệu đã tải.
 Muốn lấy project mới trực tiếp từ nút Tìm kiếm, dùng chế độ `--serve`.
 
-### Dashboard V2.4
+### Dashboard V2.5
 
 | Khu vực | Cách dùng |
 |---|---|
@@ -375,6 +380,15 @@ Mở thẳng Discovery hoặc thư viện sẽ bỏ qua lượt tải Trending b
 
 Kết quả, số đo, môi trường và lịch sử nằm trên máy, được lưu riêng theo báo cáo và nguồn. Chúng phục vụ tra cứu và gợi ý cục bộ, không được gửi trong yêu cầu AI tạo báo cáo. Công cụ không tự chạy phần mềm hoặc đo dự án thay bạn. Hãy lưu bản nháp trước khi tải lại trang.
 
+### So sánh hai lần thử
+
+1. Mở **Nghiên cứu của tôi → Báo cáo**, chọn báo cáo và nguồn cần kiểm tra rồi mở **Lịch sử lần thử**. Cần hai bản ghi đã lưu có kết quả khác **Chưa thử**. Bấm **Xem thêm** nếu cần tìm lần thử cũ hơn.
+2. Chọn một lần làm **Mốc gốc**, chọn lần còn lại ở **Đối chiếu**, rồi bấm **So sánh**. Dùng **Đổi vị trí** để đổi mốc tính chênh lệch.
+3. Đọc hai giá trị **Sau** của từng chỉ số. Ví dụ, nếu dung lượng build sau tối ưu là 5,8 MB ở bản gốc và 4,2 MB ở bản đối chiếu, dung lượng giảm 1,6 MB (khoảng 27,6%). Nếu giá trị gốc bằng 0, bảng chỉ tính chênh lệch tuyệt đối.
+4. Bấm **Tải Markdown** để lưu bảng so sánh kèm ghi chú của cả hai lần thử. Việc so sánh và xuất tệp diễn ra trên máy, không gọi AI hoặc GitHub và không sửa lịch sử.
+
+Dashboard chỉ tính chênh lệch khi hai lần thử ghi đủ và trùng cả ba trường môi trường (công cụ và phiên bản, nền tảng, thiết bị và hệ điều hành). Mỗi chỉ số cũng phải ghép được với đúng một chỉ số cùng tên, đơn vị và chiều đánh giá. Khi thiếu dữ liệu hoặc điều kiện đo khác nhau, bảng vẫn hiện các giá trị đã ghi kèm lý do chưa thể so sánh.
+
 ### Sao lưu và khôi phục dự án
 
 1. Chạy dashboard bằng `--serve`, mở **AI Discovery**, chọn dự án rồi bấm **Sao lưu / Khôi phục**. Lưu các bản nháp đang sửa trước khi xuất để đưa thay đổi mới nhất vào bản sao.
@@ -385,7 +399,7 @@ Kết quả, số đo, môi trường và lịch sử nằm trên máy, được
 
 Bản sao chỉ gồm **một dự án đang chọn** và dữ liệu trình duyệt của dự án đó tại địa chỉ/cổng hiện tại. Bookmark Trending dùng chung, lịch sử phân tích repo toàn cục, cache, API key và cấu hình AI không nằm trong tệp. Nội dung ghi chú, mục tiêu và hồ sơ do bạn nhập vẫn có trong JSON. Xuất, xem trước và khôi phục chạy trên máy, không gọi AI hoặc dịch vụ tìm kiếm. Tổng lịch theo dõi trên server sau khi nhập không được vượt quá 20; nếu vượt, thao tác dừng và giữ nguyên dữ liệu. Tệp JSON dự án khác với bản ZIP mã nguồn. Nếu cần giữ toàn bộ cơ sở dữ liệu, sao lưu riêng thư mục `data/`.
 
-V2.4 tiếp tục dùng định dạng JSON phiên bản 2 của V2.3 để giữ lịch release, mốc so sánh và nhật ký thay đổi, đồng thời đọc tệp định dạng 1 của V2.2. V2.2 không đọc được tệp định dạng 2. Cả lịch truy vấn và lịch release đều tạm dừng sau khi khôi phục. Danh sách **Cần đối chiếu** được tính lại từ dữ liệu đã lưu; tính năng này không đổi cấu trúc SQLite hoặc định dạng sao lưu.
+V2.5 tiếp tục dùng định dạng JSON phiên bản 2 của V2.3 và đọc tệp định dạng 1 của V2.2. V2.2 không đọc được tệp định dạng 2. Cả lịch truy vấn và lịch release đều tạm dừng sau khi khôi phục. Danh sách **Cần đối chiếu** và bảng so sánh dùng dữ liệu đã lưu, giữ nguyên cấu trúc SQLite và định dạng sao lưu.
 
 ### Theo dõi truy vấn Discovery
 
@@ -404,7 +418,7 @@ Tối đa 20 lịch, tính chung với lịch release. Mỗi lịch truy vấn t
 1. Mở báo cáo, chọn nguồn là một repo GitHub rồi bấm **Theo dõi phiên bản**. Chọn chu kỳ 6 giờ, mỗi ngày hoặc mỗi tuần và xác nhận bật lịch. Bạn có thể tạo lịch từ bản nháp; lưu báo cáo và kết quả thử để có dữ liệu đối chiếu.
 2. Vào **Nghiên cứu của tôi → Theo dõi** để xem release, tag, ngày phát hành, ghi chú và lần kiểm tra thành công gần nhất. **Kiểm tra ngay**, **Tạm dừng**, **Tiếp tục** và đánh dấu thay đổi đã đọc dùng chung cách thao tác với lịch truy vấn. Lịch chỉ chạy khi server đang mở.
 3. Lần đọc thành công đầu tiên tạo mốc. Khi tag hoặc nội dung ghi chú phát hành thay đổi, lịch ghi sự kiện và tăng số mục chưa đọc. Lỗi mạng, giới hạn API hoặc chưa đọc được release giữ nguyên bản tốt gần nhất và hiển thị cảnh báo.
-4. Mở lại nguồn trong báo cáo để xem đối chiếu với **lần thử đã lưu**. Tag được so với trường phiên bản bạn nhập. Chỉ khi ngày phát hành muộn hơn ngày thử, hệ thống mới ghi rằng release được phát hành sau ngày thử. Thiếu phiên bản hoặc ngày sẽ được ghi rõ.
+4. Mở lại nguồn trong báo cáo để đối chiếu tag release với phiên bản của **lần thử gần nhất có kết quả**. Báo cáo hiển thị riêng kế hoạch **Chưa thử** nếu có. Chỉ khi ngày phát hành muộn hơn ngày thử, hệ thống mới ghi rằng release được phát hành sau ngày thử. Thiếu phiên bản hoặc ngày sẽ được ghi rõ.
 
 Lịch đọc trực tiếp release ổn định do API GitHub trả về ở endpoint `/releases/latest`, không dùng cache cũ để ghi nhận thay đổi. Lịch không theo dõi tag rời, draft hoặc prerelease và không kiểm kê mọi release trung gian. Trường phiên bản thử là văn bản tự do, nên tag khác chưa chứng minh đó là bản mới hơn hoặc cần nâng cấp. Kết quả, trạng thái kiểm chứng và lịch sử thử không bị sửa. Bạn cần thử lại trên môi trường mục tiêu để xác nhận tương thích.
 
@@ -415,8 +429,9 @@ Mỗi lượt kiểm tra chỉ gửi tên repo tới GitHub, có thể dùng `GI
 1. Chọn dự án rồi mở **Nghiên cứu của tôi → Cần đối chiếu** (`/#review`). Danh sách dùng lần thử đã lưu gần nhất có kết quả khác **Chưa thử**, kể cả **Chưa kết luận**, của từng nguồn trong từng báo cáo. Cùng repo trong hai báo cáo được đối chiếu riêng.
 2. Một nguồn xuất hiện khi đã có bản release ổn định đọc thành công và tag khác phiên bản đã thử, thiếu phiên bản đã thử, hoặc ngày phát hành sau ngày thử đã ghi. Thiếu ngày thử đơn thuần không tạo mục khi tag trùng. Nguồn chưa từng có kết quả thử, **Ghi chú chung**, nguồn ngoài repo GitHub và lịch chưa đọc release thành công không nằm trong danh sách.
 3. Mỗi trang có tối đa 25 mục; dùng **Xem thêm** hoặc **Làm mới đối chiếu** để đọc lại dữ liệu trên máy. Bản release giữ lại khi lịch tạm dừng hoặc kiểm tra lỗi vẫn được đối chiếu, kèm trạng thái và cảnh báo. Các thao tác này không gọi GitHub, AI hoặc tự chạy phần mềm.
-4. **Mở kết quả thử** mở đúng báo cáo, nguồn và bản ghi lịch sử đang được đối chiếu. **Tạo bản nháp thử lại** đọc tag release đang lưu trên máy, điền phiên bản và giữ môi trường của mục đang mở. Ghi chú, số đo và ngày thử để trống; kết quả là **Chưa thử**, chưa kiểm chứng. Bản nháp chưa được lưu tự động. Tag dài quá 120 ký tự cần nhập phiên bản phù hợp bằng tay.
-5. Chạy thử trên môi trường mục tiêu, nhập ngày thực tế, kết quả và số đo, rồi bấm **Lưu báo cáo và kết quả thử**. Lần thử mới có kết quả sẽ thay mốc đối chiếu; mục rời danh sách khi không còn điều kiện cần xem lại. Lưu một kế hoạch **Chưa thử** hoặc đánh dấu sự kiện release đã đọc không xóa nhu cầu đối chiếu của kết quả trước đó.
+4. **Mở kết quả thử** mở đúng báo cáo, nguồn và bản ghi lịch sử đang được đối chiếu. Nếu bản ghi mới nhất là một kế hoạch **Chưa thử** có nội dung, bấm **Tiếp tục lần thử** để mở lại phiên bản, ghi chú, số đo và môi trường đã lưu.
+5. Nếu chưa có kế hoạch cho đúng tag release, bạn có thể chọn **Tạo bản nháp thử lại**. Bản nháp điền tag và giữ môi trường của mục đang mở, để trống ghi chú, số đo và ngày thử. Trạng thái ban đầu là **Chưa thử**, chưa kiểm chứng và chưa tự lưu. Tag dài quá 120 ký tự cần nhập phiên bản phù hợp bằng tay.
+6. Chạy thử trên môi trường mục tiêu, nhập ngày thực tế, kết quả và số đo, rồi bấm **Lưu báo cáo và kết quả thử**. Lần thử mới có kết quả sẽ thay mốc đối chiếu. Mục rời danh sách khi không còn điều kiện cần xem lại. Lưu một kế hoạch **Chưa thử** hoặc đánh dấu sự kiện release đã đọc vẫn giữ mốc cũ.
 
 Đây là lời nhắc từ dữ liệu cục bộ và thông tin bạn nhập. Tag khác không xác định bản nào mới hơn, nhu cầu nâng cấp hoặc khả năng tương thích. Cần thử lại để kết luận cho dự án; công cụ không tự sửa kết quả hoặc trạng thái kiểm chứng đã lưu.
 

@@ -1,6 +1,6 @@
 # GitHub Trending Analyzer — Chức năng và hướng dẫn
 
-Bản V2.4 bổ sung danh sách **Cần đối chiếu** theo từng dự án: xem lại kết quả thử theo release GitHub đã lưu và tạo bản nháp thử lại. Tính năng đọc dữ liệu cục bộ, không tự chạy thử hoặc lưu kết quả. Định dạng sao lưu giữ nguyên như V2.3 và tiếp tục đọc tệp V2.2.
+V2.5 cho phép so sánh hai lần thử của cùng một nguồn và tải kết quả dưới dạng Markdown. Trong **Cần đối chiếu**, bạn có thể tiếp tục kế hoạch đã lưu để thử một release GitHub. Cả hai tính năng dùng dữ liệu trên máy.
 
 ## 1. Mục đích
 
@@ -38,7 +38,7 @@ Server chỉ chạy trên máy local. File HTML xuất riêng không thay thế 
 
 ## 3. Tìm project trên dashboard
 
-Trên dashboard V2.4, chọn **Trending** để tìm repo. Mở **Tùy chọn** để đổi nguồn, kỳ, ngôn ngữ, giới hạn và AI. **Bộ lọc và công cụ** chứa các bộ lọc sau khi tải, watchlist, lịch sử repo và tùy chọn biểu đồ. Nút **Tìm theo nhu cầu** chuyển từ khóa đang nhập sang **AI Discovery** để bạn bổ sung ngữ cảnh rồi nhấn **Ctrl + Enter**.
+Trên dashboard V2.5, chọn **Trending** để tìm repo. Mở **Tùy chọn** để đổi nguồn, kỳ, ngôn ngữ, giới hạn và AI. **Bộ lọc và công cụ** chứa các bộ lọc sau khi tải, watchlist, lịch sử repo và tùy chọn biểu đồ. Nút **Tìm theo nhu cầu** chuyển từ khóa đang nhập sang **AI Discovery** để bạn bổ sung ngữ cảnh rồi nhấn **Ctrl + Enter**.
 
 Trong **AI Discovery**, chọn **＋ Dự án mới** để tách hồ sơ công nghệ, báo cáo, kết quả thử và lịch của từng dự án. Mở **Báo cáo → ＋ Ghi chú mới** để lưu một cách làm. **Tìm trong dự án** tra cứu thư viện trên máy theo câu hỏi hoặc mục tiêu đã lưu. **Tìm giải pháp** gửi truy vấn đến các nguồn đã chọn. Mục tiêu riêng và ràng buộc chỉ dùng trên máy. Tất cả dự án dùng chung Bookmark Trending.
 
@@ -194,6 +194,29 @@ môi trường chưa biết tiếp tục để trống. Dữ liệu này nằm t
 được gửi trong yêu cầu AI tạo báo cáo. Công cụ không tự chạy phần mềm hay
 đo dự án. [Xem các bước nhập kết quả và ví dụ số đo](../README.md#ghi-kết-quả-và-lịch-sử-thử-nghiệm).
 
+### So sánh hai lần thử V2.5
+
+Trong **Báo cáo**, chọn nguồn và mở **Lịch sử lần thử**. Chọn hai lần đã
+lưu làm **Mốc gốc** và **Đối chiếu** rồi bấm **So sánh**. Các kế hoạch
+**Chưa thử** được loại khỏi danh sách chọn. Bấm **Xem thêm** để tìm bản ghi
+cũ hơn hoặc **Đổi vị trí** để đảo chiều so sánh.
+
+Bảng lấy giá trị **Sau** của lần đối chiếu (B) trừ giá trị **Sau** của lần
+gốc (A), rồi tính phần trăm thay đổi theo A. Nhãn **Cải thiện** và **Kém hơn**
+dựa trên chiều đánh giá bạn đã chọn. Ví dụ, giảm dung lượng là cải thiện
+khi bạn chọn **Càng thấp càng tốt**.
+
+| Điều kiện | Cách đọc kết quả |
+|---|---|
+| Cùng công cụ và phiên bản, nền tảng, thiết bị và hệ điều hành | Bảng tính chênh lệch cho từng cặp chỉ số cùng tên, đơn vị và chiều đánh giá. Tên và đơn vị phân biệt chữ hoa, chữ thường. |
+| Một trường môi trường còn trống hoặc khác nhau | Bảng hiển thị các số đo kèm cảnh báo. Kiểm tra lại điều kiện thử trước khi kết luận. |
+| Chỉ số bị thiếu, trùng tên gây nhầm lẫn, khác đơn vị hoặc chiều đánh giá | Bảng nêu lý do chưa tính chênh lệch cho chỉ số đó. |
+| Giá trị gốc bằng 0 | Chỉ đọc chênh lệch tuyệt đối. |
+
+**Tải Markdown** lưu cả ghi chú của hai lần thử vào tệp. So sánh và xuất
+tệp không sửa bản ghi, không gọi GitHub hay AI.
+[Xem ví dụ so sánh dung lượng build](../README.md#so-sánh-hai-lần-thử).
+
 ### Sao lưu và khôi phục dự án V2.2
 
 Trong **AI Discovery**, chọn dự án rồi mở **Sao lưu / Khôi phục** để xuất
@@ -221,11 +244,11 @@ trong bản sao. Xuất, xem trước và khôi phục không gọi AI hay ngu�
 Đây là tệp dữ liệu một dự án; ZIP ở cuối hướng dẫn chứa mã nguồn ứng dụng.
 [Xem các bước sao lưu và khôi phục](../README.md#sao-lưu-và-khôi-phục-dự-án).
 
-V2.4 tiếp tục xuất định dạng JSON 2 của V2.3 và nhập định dạng 1 của V2.2. Tệp
+V2.5 tiếp tục xuất định dạng JSON 2 của V2.3 và nhập định dạng 1 của V2.2. Tệp
 định dạng 2 cần ứng dụng V2.3 trở lên. Lịch release được giữ cùng mốc,
 lần đọc thành công gần nhất và sự kiện, rồi tạm dừng khi khôi phục.
-Danh sách **Cần đối chiếu** được tính lại từ dữ liệu này; V2.4 không đổi
-cấu trúc SQLite hoặc định dạng sao lưu.
+V2.5 giữ nguyên cấu trúc SQLite và định dạng sao lưu. Danh sách **Cần đối chiếu**
+và bảng so sánh dùng lại lịch sử đã khôi phục.
 
 ### Theo dõi phiên bản V2.3
 
@@ -241,8 +264,9 @@ hay tất cả release trung gian. Lỗi mạng hoặc hạn mức giữ bản t
 hiện cảnh báo và giữ nguyên mốc thành công. Lịch release lấy dữ liệu mới
 từ GitHub, không dùng cache cũ để tạo sự kiện.
 
-Mở nguồn trong báo cáo để đối chiếu với lần thử đã lưu. Tag khác trường
-phiên bản chỉ là lời nhắc kiểm tra; công cụ không xếp thứ tự phiên bản
+Mở nguồn trong báo cáo để đối chiếu release với lần thử gần nhất có kết quả.
+Nếu chỉ có kế hoạch **Chưa thử**, báo cáo cho biết chưa có kết quả để đối chiếu.
+Tag khác trường phiên bản chỉ là lời nhắc kiểm tra. Công cụ không xếp thứ tự phiên bản
 văn bản tự do. Chỉ ghi “phát hành sau ngày thử” khi đủ ngày để xác định.
 Ngày hoặc phiên bản thiếu được giữ ở trạng thái chưa biết. Kết quả,
 trạng thái xác nhận và lịch sử thử không bị sửa. Lưu thay đổi của lần thử
@@ -271,11 +295,17 @@ Lịch tạm dừng hoặc kiểm tra lỗi tiếp tục dùng bản thành côn
 hiện trạng thái, cảnh báo để bạn biết giới hạn của thông tin.
 
 **Mở kết quả thử** mở đúng báo cáo, nguồn và lần thử đang được đối chiếu.
-**Tạo bản nháp thử lại** lấy tag release đang lưu trên máy, giữ môi trường
-của mục đang mở và xóa ghi chú, số đo, ngày thử. Bản nháp có kết quả
-**Chưa thử**, chưa kiểm chứng và chưa tự lưu. Tag dài hơn 120 ký tự cần
-nhập phiên bản phù hợp bằng tay. Hãy thực sự chạy thử, ghi ngày, kết quả
-và bấm **Lưu báo cáo và kết quả thử** khi hoàn tất.
+Từ V2.4.1, nếu bản ghi mới nhất là kế hoạch **Chưa thử** có nội dung, chọn
+**Tiếp tục lần thử** để giữ phiên bản, ghi chú, số đo và môi trường đã lưu.
+Ví dụ, nếu đã thử `v1` và lên kế hoạch cho `v2`, cả báo cáo và danh sách
+đều dùng kết quả `v1` làm mốc và hiển thị riêng kế hoạch `v2`.
+
+**Tạo bản nháp thử lại** chỉ hiện khi chưa có kế hoạch trùng chính xác tag
+release đang lưu trên máy. Bản nháp dùng tag đó và giữ môi trường của mục đang mở,
+để trống ghi chú, số đo và ngày thử. Trạng thái ban đầu là **Chưa thử**,
+chưa kiểm chứng và chưa tự lưu. Tag dài hơn 120 ký tự cần nhập phiên bản
+phù hợp bằng tay. Sau khi chạy thử, ghi ngày và kết quả rồi bấm
+**Lưu báo cáo và kết quả thử**.
 
 Danh sách thay đổi theo lần thử mới nhất có kết quả. Lưu một kế hoạch
 **Chưa thử** không thay mốc cũ; đánh dấu sự kiện release đã đọc cũng không
@@ -413,10 +443,11 @@ Server nhận tối đa 2 request phân tích cùng lúc; lượt dư nhận th�
 | `src/discovery.html`, `src/discovery_workspace.py` | Discovery, nguồn đã lưu, báo cáo, kết quả thử |
 | `src/discovery_projects.js`, `src/discovery_recommendations.py` | Chọn dự án, quản lý hồ sơ và tìm gợi ý từ thư viện trên máy |
 | `src/discovery_trials.js`, `src/discovery_trials.py` | Nhập kết quả, số đo, môi trường và lưu lịch sử thử nghiệm |
+| `src/discovery_trial_comparison.js` | So sánh số đo giữa hai lần thử và tạo bảng Markdown |
 | `src/discovery_backup.js`, `src/discovery_backup.py` | Xuất, xem trước và khôi phục bản sao JSON của từng dự án |
 | `src/discovery_tracking.js`, `src/discovery_tracking.py` | Theo dõi truy vấn và nhật ký thay đổi trong SQLite |
 | `src/discovery_releases.js`, `src/discovery_releases.py` | Đọc release GitHub, theo dõi thay đổi và đối chiếu với lần thử đã lưu |
-| `src/discovery_review.js`, `src/discovery_review.py` | Danh sách kết quả thử cần đối chiếu theo từng dự án và mở bản nháp thử lại |
+| `src/discovery_review.js`, `src/discovery_review.py` | Liệt kê kết quả cần đối chiếu, mở kế hoạch đã lưu hoặc tạo bản nháp thử lại |
 | `tests/` | Kiểm tra tự động |
 
 Server kiểm tra Host/Origin local; không phục vụ file workspace hoặc key.
@@ -428,7 +459,7 @@ HTML escape dữ liệu repo và JSON nhúng; nội dung tài liệu không đư
 python3 -m unittest discover -s tests -q
 ```
 
-Dùng `python scripts/test_offline.py` để chạy toàn bộ kiểm thử với kết nối mạng ngoài bị chặn. Kiểm thử dùng dữ liệu giả lập và thư mục tạm. Tình trạng dịch vụ trực tuyến cần được kiểm tra riêng.
+Dùng `python scripts/test_offline.py` để chạy kiểm thử Python với kết nối mạng ngoài bị chặn. Kiểm thử dùng dữ liệu giả lập và thư mục tạm. Xem [hướng dẫn kiểm thử](../README.md#-chạy-kiểm-thử-tự-động) để chạy thêm các kiểm thử JavaScript bằng Node.js. Tình trạng dịch vụ trực tuyến cần được kiểm tra riêng.
 
 | Hiện tượng | Cách xử lý |
 |---|---|
