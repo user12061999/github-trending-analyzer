@@ -154,6 +154,43 @@ test('normal open fetches the current saved report and identifies the compared a
   assert.deepEqual(plain(h.opened),[[note,'S1',null,4]]);
 });
 
+test('resuming a matching plan opens the saved source unchanged, with no duplicate draft',async()=>{
+  const plan={version:'v2',attempt_id:7},row=item({plan});
+  const note={id:8,sources:[{id:'S1',...plan,outcome:'untried',notes:'Keep my setup',
+    environment:{device:'Test device'},measurements:[{name:'Size',unit:'MB',before:6,after:4}]}]};
+  const original=plain(note);
+  const h=setup(payload=>payload.action==='review_list'?page([row]):{item:note});
+  await h.api.render();
+  assert.match(h.list.textContent,/Kế hoạch đã lưu · v2 · Chưa thử/);
+  assert.doesNotMatch(h.list.textContent,/Tạo bản nháp thử lại/);
+  await button(h.list,'Tiếp tục lần thử').onclick();
+  assert.deepEqual(plain(h.calls),[{action:'review_list'},{action:'get',id:8}]);
+  assert.deepEqual(plain(h.opened),[[original,'S1',null,null]]);
+  await button(h.list,'Mở kết quả thử').onclick();
+  assert.deepEqual(plain(h.opened.at(-1)),[original,'S1',null,4]);
+});
+
+test('a plan for another version can be resumed or replaced by a new draft, with stale controls blocked',async()=>{
+  const plan={version:'v1.1',attempt_id:7},row=item({plan});
+  const source={id:'S1',...plan,outcome:'untried'},note={id:8,sources:[source]};
+  const current={supported:true,repo:row.repo,watch:row.watch,release:row.release,trial:row.trial,plan};
+  const h=setup(payload=>payload.action==='review_list'?page([row]):payload.action==='get'?{item:note}:current);
+  await h.api.render();
+  const resume=button(h.list,'Tiếp tục lần thử'),draft=button(h.list,'Tạo bản nháp thử lại');
+  await draft.onclick();
+  assert.deepEqual(plain(h.opened),[[note,'S1','v2',4]]);
+  current.release={tag:'v1.1'};
+  await draft.onclick();
+  assert.match(h.messages.at(-1),/làm mới/);
+  current.release=row.release;
+  source.attempt_id=8;current.plan={...plan,attempt_id:8};
+  await resume.onclick();await draft.onclick();
+  assert.equal(h.messages.length,3);assert.equal(h.opened.length,1);
+  source.attempt_id=7;source.outcome='success';
+  await resume.onclick();assert.equal(h.opened.length,1);
+  assert.match(h.messages.at(-1),/Kế hoạch đã thay đổi/);
+});
+
 test('retry draft revalidates the current local release tag and never writes trial data',async()=>{
   const note={id:8,sources:[{id:'S1'}]},current={supported:true,repo:'team/tool',watch:{id:10},release:{tag:'v3'}};
   const h=setup(payload=>payload.action==='review_list'?page():payload.action==='get'?{item:note}:current);

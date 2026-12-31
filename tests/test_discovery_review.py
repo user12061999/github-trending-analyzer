@@ -204,6 +204,9 @@ class ReviewTests(ReviewFixture, IsolatedStorageTestCase):
         # Replacing one report also preserves the total but invalidates prior pages.
         workspace.library('delete', dict(project_id=self.project, id=notes[1]))
         replacement = self.report(title='Replacement report')
+        # Give the replacement an explicit place on page one in every time zone.
+        with workspace.database() as db:
+            db.execute('UPDATE research_notes SET updated=? WHERE id=?', ('2027-01-02T12:00:00', replacement))
         before = self.snapshot()
         replaced = self.listing(offset=25, snapshot=reordered['snapshot'])
         self.assertEqual((replaced['offset'], replaced['total']), (0, 26))

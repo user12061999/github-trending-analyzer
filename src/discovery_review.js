@@ -33,7 +33,13 @@ function createDiscoveryReview({$,request,status,openNote,canOpen}) {
     box.append(latest,node('p',item.comparison.message),
       node('small','Lần kiểm tra · '+dateText(watch.last_checked,true)+' · Đọc thành công lần cuối · '+dateText(watch.last_success,true)+' · '+(watch.paused?'Lịch đang tạm dừng':'Lịch đang bật')));
     if(watch.warning)box.append(node('p',watch.warning,'dwarn'));
-    for(const [text,draft] of [['Mở kết quả thử',false],['Tạo bản nháp thử lại',true]]){
+    const choices=[['Mở kết quả thử','history']];
+    if(item.plan){
+      box.append(node('p','Kế hoạch đã lưu · '+(item.plan.version||'Chưa ghi phiên bản')+' · Chưa thử'));
+      choices.push(['Tiếp tục lần thử','resume']);
+    }
+    if(!item.plan||item.plan.version!==release.tag)choices.push(['Tạo bản nháp thử lại','draft']);
+    for(const [text,action] of choices){
       const button=node('button',text);button.type='button';
       button.onclick=async()=>{
         if(ticket!==revision||opening||button.disabled||!canOpen())return;
@@ -42,7 +48,14 @@ function createDiscoveryReview({$,request,status,openNote,canOpen}) {
           const data=await request({action:'get',id:item.note_id});
           if(ticket!==revision||opening!==operation)return;
           let tag=null;
-          if(draft){
+          if(action==='resume'){
+            const source=data.item.sources?.find(source=>source.id===item.sid);
+            if(source?.outcome!=='untried'||source.attempt_id!==item.plan.attempt_id||source.version!==item.plan.version)
+              throw Error('Kế hoạch đã thay đổi. Hãy làm mới danh sách đối chiếu.');
+            await openNote(data.item,item.sid,null,null);
+            return;
+          }
+          if(action==='draft'){
             const current=await request({action:'release_status',id:item.note_id,sid:item.sid});
             if(ticket!==revision||opening!==operation)return;
             if(!current.supported||current.repo!==item.repo||!current.watch||!current.release)
@@ -50,6 +63,9 @@ function createDiscoveryReview({$,request,status,openNote,canOpen}) {
             tag=current.release.tag;
             if(typeof tag!=='string'||!tag.trim()||tag.length>120||/[\x00-\x1f\x7f-\x9f]/.test(tag))
               throw Error('Tag release không thể dùng trong trường phiên bản thử (tối đa 120 ký tự). Mở kết quả thử để nhập phiên bản phù hợp.');
+            if(current.plan?.attempt_id!==item.plan?.attempt_id||current.plan?.version===tag||
+               (current.trial&&current.trial.attempt_id!==trial.attempt_id))
+              throw Error('Kế hoạch hoặc kết quả thử đã thay đổi. Hãy làm mới danh sách đối chiếu.');
           }
           await openNote(data.item,item.sid,tag,item.trial.attempt_id);
         }catch(error){if(ticket===revision&&opening===operation)status(error.message)}

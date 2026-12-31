@@ -81,6 +81,20 @@ test('saved-trial release status reads local data and refreshes after explicit w
   assert.equal(h.calls[3].action,'release_status');
 });
 
+test('release panel labels the current plan separately from the most recent result',async()=>{
+  const data=releaseData({plan:{version:'v2',attempt_id:5}});
+  const h=statusSetup(async()=>data);
+  await h.api.show(source,8);
+  assert.match(h.panel.textContent,/Lần thử gần nhất có kết quả · v1/);
+  assert.match(h.panel.textContent,/Kế hoạch đã lưu · v2 · Chưa thử/);
+  data.trial={version:'',tested_at:'',attempt_id:0};
+  data.comparison={code:'no_result',message:'Chưa có kết quả thử để đối chiếu với release đã lưu.'};
+  await h.api.refresh();
+  assert.doesNotMatch(h.panel.textContent,/Lần thử gần nhất có kết quả/);
+  assert.match(h.panel.textContent,/Kế hoạch đã lưu · v2 · Chưa thử/);
+  assert.match(h.panel.textContent,/Chưa có kết quả thử/);
+});
+
 test('only direct GitHub repositories qualify and unsaved reports do not trigger a status request',async()=>{
   const h=statusSetup();
   for(const url of ['https://github.com/team/tool/issues/1','https://github.com@evil.test/team/tool',

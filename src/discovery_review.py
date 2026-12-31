@@ -1,5 +1,6 @@
 """A local review queue derived from saved source trials and release snapshots."""
 import hashlib
+from itertools import chain, groupby
 import json
 import re
 
@@ -29,7 +30,7 @@ def _watches(db, project):
 
 
 def listing(data):
-    """Compare the most recent classified source attempt, ignoring planned trials."""
+    """Compare the most recent result and identify the current plan separately."""
     project = project_id(data)
     offset = data.get('offset', 0)
     if type(offset) is not int or not 0 <= offset < 2**63:
@@ -51,15 +52,8 @@ def listing(data):
             WHERE n.project_id=?
             ORDER BY n.updated DESC,n.id DESC,CAST(substr(s.sid,2) AS INTEGER),s.sid,a.id DESC
         ''', (project,))
-        selected = set()
-        for row in rows:
-            source = (row['note_id'], row['sid'])
-            if source in selected:
-                continue
-            saved = json.loads(row['trial_data'])
-            if saved['outcome'] == 'untried':
-                continue
-            selected.add(source)
+        for _, attempts in groupby(rows, key=lambda row: (row['note_id'], row['sid'])):
+            row = next(attempts)
             snapshot = json.loads(row['snapshot'])
             key = source_key(snapshot['url'])
             if not key.startswith('github:'):
@@ -71,15 +65,21 @@ def listing(data):
             watch = watches.get(repo)
             if not watch:
                 continue
+            saved, plan = releases._trial_and_plan(chain((row,), attempts))
+            if not saved:
+                continue
             trial = {name: saved[name] for name in TRIAL_FIELDS}
-            trial['attempt_id'] = row['attempt_id']
+            trial['attempt_id'] = saved['attempt_id']
             comparison = releases._comparison(watch, trial)
             if comparison['code'] not in ('unknown_version', 'different_version') and not comparison['published_after_trial']:
                 continue
-            items.append(dict(note_id=row['note_id'], sid=row['sid'], report_title=row['report_title'],
+            item = dict(note_id=row['note_id'], sid=row['sid'], report_title=row['report_title'],
                 title=snapshot['title'], repo=repo, trial=trial, comparison=comparison,
                 release={name: watch['release'][name] for name in RELEASE_FIELDS},
-                watch={name: watch[name] for name in WATCH_FIELDS}))
+                watch={name: watch[name] for name in WATCH_FIELDS})
+            if plan:
+                item['plan'] = plan
+            items.append(item)
     total = len(items)
     snapshot = hashlib.sha256(json.dumps(items, ensure_ascii=False, sort_keys=True,
         separators=(',', ':'), allow_nan=False).encode('utf-8')).hexdigest()

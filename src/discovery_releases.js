@@ -52,8 +52,9 @@ function createDiscoveryReleaseStatus({$,request,status,tracking}) {
     if(!data.supported){panel.replaceChildren();panel.hidden=true;return}
     intro(repo);
     const trial=data.trial||{};
-    panel.append(node('p','Lần thử đã lưu · '+(trial.version||'Chưa ghi phiên bản')+
+    if(trial.attempt_id!==0)panel.append(node('p','Lần thử gần nhất có kết quả · '+(trial.version||'Chưa ghi phiên bản')+
       (trial.tested_at?' · Ngày thử '+trial.tested_at:' · Chưa ghi ngày thử')));
+    if(data.plan)panel.append(node('p','Kế hoạch đã lưu · '+(data.plan.version||'Chưa ghi phiên bản')+' · Chưa thử'));
     if(data.release){
       const line=node('p');line.append('Release ổn định đã đọc · ',releaseLink(data.release,repo),
         ' · Phát hành '+dateText(data.release.published_at));panel.append(line,releaseNotes(data.release,repo));

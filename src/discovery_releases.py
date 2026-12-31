@@ -185,6 +185,18 @@ def merge(state, snapshot, seq, now, max_events=MAX_EVENTS):
     return seq
 
 
+def _trial_and_plan(rows):
+    """Read one source newest first. Only the current editor record can be resumed."""
+    plan = None
+    for index, row in enumerate(rows):
+        saved = json.loads(row['trial_data'])
+        if saved['outcome'] != 'untried':
+            return dict(saved, attempt_id=row['attempt_id']), plan
+        if index == 0 and trials.meaningful(saved):
+            plan = dict(attempt_id=row['attempt_id'], version=saved['version'])
+    return None, plan
+
+
 def _comparison(watch, trial):
     after = False
     if not watch:
@@ -193,7 +205,9 @@ def _comparison(watch, trial):
         code, message = 'pending', 'Chưa có lần kiểm tra phát hành thành công để đối chiếu.'
     else:
         release = watch['release']
-        if not trial['version']:
+        if not trial['attempt_id']:
+            code, message = 'no_result', 'Chưa có kết quả thử để đối chiếu với release đã lưu.'
+        elif not trial['version']:
             code, message = 'unknown_version', 'Chưa ghi phiên bản đã thử; chưa thể đối chiếu với tag phát hành.'
         elif trial['version'] == release['tag']:
             code, message = 'same_version', 'Phiên bản đã ghi trùng chính xác tag ở lần kiểm tra thành công gần nhất.'
@@ -230,8 +244,12 @@ def status(data):
         source = db.execute('SELECT * FROM research_sources WHERE note_id=? AND sid=?', (ident, sid)).fetchone()
         if sid != 'general' and not source:
             raise ValueError('Không tìm thấy nguồn trong báo cáo này.')
-        saved = trials.latest(db, ident, sid, dict(source or note))
-        trial = {key: saved[key] for key in ('version', 'tested_at', 'attempt_id')}
+        saved, plan = _trial_and_plan(db.execute('''
+            SELECT id AS attempt_id,data AS trial_data FROM research_trial_attempts
+            WHERE note_id=? AND sid=? ORDER BY id DESC
+        ''', (ident, sid)))
+        trial = ({key: saved[key] for key in ('version', 'tested_at', 'attempt_id')} if saved
+                 else dict(version='', tested_at='', attempt_id=0))
         repo = ''
         if source:
             key = source_key(json.loads(source['snapshot'])['url'])
@@ -249,5 +267,8 @@ def status(data):
                     break
     comparison = _comparison(watch, trial) if repo else dict(code='unsupported',
         message='Chỉ đối chiếu phiên bản cho nguồn trỏ trực tiếp tới một repo GitHub.', published_after_trial=False)
-    return dict(supported=bool(repo), repo=repo, watch=watch, release=watch['release'] if watch else None,
-                trial=trial, comparison=comparison, local_only=True)
+    result = dict(supported=bool(repo), repo=repo, watch=watch, release=watch['release'] if watch else None,
+                  trial=trial, comparison=comparison, local_only=True)
+    if plan:
+        result['plan'] = plan
+    return result
