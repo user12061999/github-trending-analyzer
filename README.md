@@ -10,7 +10,8 @@ Tạo bản ZIP mã nguồn: `python3 scripts/package_release.py` (đầu ra tro
 
 ## ✨ Tính năng nổi bật
 
-- **V2.5 · [So sánh hai lần thử](#so-sánh-hai-lần-thử)** giúp bạn xem phiên bản, môi trường và số đo cạnh nhau, kiểm tra mức thay đổi rồi tải kết quả dưới dạng Markdown.
+- **V2.6 đang phát triển · [Gợi ý repo từ lịch sử thử](#gợi-ý-repo-từ-lịch-sử-thử)** đã có thay đổi bước đầu ở bộ gợi ý cục bộ. Giao diện và xếp hạng bằng AI chưa hoàn tất; đây chưa phải bản phát hành V2.6.
+- **[So sánh hai lần thử](#so-sánh-hai-lần-thử)** giúp bạn xem phiên bản, môi trường và số đo cạnh nhau, kiểm tra mức thay đổi rồi tải kết quả dưới dạng Markdown.
 - **[Cần đối chiếu](#kết-quả-thử-cần-đối-chiếu)** tập hợp các kết quả thử cần xem lại theo release đã lưu trong từng dự án. Bạn có thể mở kết quả cũ, tiếp tục kế hoạch đã lưu hoặc tạo bản nháp thử lại.
 - **Theo dõi phiên bản GitHub** ghi nhận thay đổi release ổn định của repo đã chọn, rồi đối chiếu với phiên bản và ngày thử đã lưu. [Theo dõi phiên bản](#theo-dõi-phiên-bản-github).
 - **V2.2 · Sao lưu và khôi phục dự án** chuyển báo cáo, nguồn, toàn bộ lịch sử thử và lịch theo dõi sang một dự án mới bằng tệp JSON. Có xem trước nội dung trước khi khôi phục. [Sao lưu dự án](#sao-lưu-và-khôi-phục-dự-án).
@@ -362,9 +363,18 @@ Mở thẳng Discovery hoặc thư viện sẽ bỏ qua lượt tải Trending b
 4. Trong **AI Discovery**, nhập câu hỏi rồi chọn **Tìm trong dự án**. Để trống câu hỏi để dùng mục tiêu và hồ sơ công nghệ đã lưu. Bấm tên gợi ý để mở đúng báo cáo và nguồn. **Tìm giải pháp** cũng hiển thị gợi ý nếu có, đồng thời tìm trực tuyến ở những nguồn bạn chọn.
 5. Đổi dự án bằng danh sách trên cùng. **Hồ sơ** cho phép sửa hoặc **Lưu trữ** dự án. Thao tác này giữ dữ liệu và tạm dừng lịch tự động của dự án. Sau khi chọn **Đã lưu trữ → Khôi phục**, vào **Theo dõi** và nhấn **Tiếp tục** cho từng lịch cần bật lại.
 
-**Cách chọn gợi ý.** Hệ thống đối chiếu từ khóa Việt và Anh với trích đoạn nguồn, ghi chú và các lần thử trong dự án hiện tại. Khi đã nhập câu hỏi, mỗi gợi ý phải khớp ít nhất một từ khóa của câu hỏi. Mở **Môi trường để tìm kết quả thử trên máy** dưới ô câu hỏi để ưu tiên lần thử có cùng công cụ, nền tảng và thiết bị. Chỉ những trường bạn nhập mới được đối chiếu. Trường thiếu dữ liệu hoặc có giá trị khác được ghi rõ. Một lần thất bại phù hợp với môi trường đang chọn vẫn cần xuất hiện để bạn đọc cảnh báo. Tối đa 5 mục xuất hiện, mỗi nguồn chỉ hiện một lần. Ghi chú chung của báo cáo được tách khỏi kết quả của từng nguồn. Các đối chiếu này dựa trên dữ liệu bạn nhập và chưa xác nhận khả năng tương thích thực tế.
-
 **Dữ liệu và quyền riêng tư.** Tên dự án, mục tiêu và ràng buộc nằm trong SQLite trên máy chạy server. Nút **Tìm trong dự án** không gọi dịch vụ tìm kiếm, AI hay Ollama. Bỏ chọn **Dùng hồ sơ** để loại hồ sơ công nghệ khỏi gợi ý và truy vấn trực tuyến. Với dự án có tên, sửa hồ sơ trong tùy chọn tìm kiếm chỉ có hiệu lực trong phiên, còn **Hồ sơ** trên thanh dự án cập nhật bản lưu. Các lịch đã tạo giữ bản sao hồ sơ ban đầu. Mọi dự án dùng chung Bookmark Trending. Dự án giúp tổ chức dữ liệu trên một máy, không cung cấp phân quyền giữa người dùng.
+
+### Gợi ý repo từ lịch sử thử
+
+> **Bản nháp V2.6 đang phát triển.** Các bước dưới đây mô tả luồng dự kiến. Backend gợi ý mới có thay đổi bước đầu; giao diện, xếp hạng bằng AI và kiểm thử riêng chưa hoàn tất.
+
+1. Trong **AI Discovery**, chọn dự án và nhập câu hỏi, ví dụ “nén texture cho Unity”. Mở **Môi trường để tìm kết quả thử trên máy** và điền các trường muốn đối chiếu, chẳng hạn nền tảng `WebGL`. Chọn **Tìm trong dự án**.
+2. **Gợi ý từ thư viện** hiển thị tối đa 5 mục, mỗi nguồn một lần. Công cụ đối chiếu từ khóa Việt và Anh với trích đoạn, ghi chú và lịch sử thử. Khi có câu hỏi, mỗi mục phải khớp ít nhất một từ khóa trong câu hỏi đó.
+3. Với liên kết trực tiếp đến repo GitHub, xem lý do và số lần thử trên các báo cáo của dự án. Phần thống kê chỉ tính kết quả khớp tất cả trường môi trường đã nhập. Để trống cả ba trường để tính mọi môi trường. **Chưa thử** và **Ghi chú chung** không tính vào lịch sử của repo.
+4. Bấm tên repo để xem bản ghi liên quan. Ví dụ, nếu công cụ A từng thất bại trên WebGL và công cụ B cùng khớp từ khóa “texture” đã thành công và được kiểm chứng trên WebGL, thẻ A có thể hiện **Thay thế · owner/repo →**. Bấm vào đó để xem lần thử của B trước khi quyết định.
+
+**Xếp hạng bằng AI (dự kiến, chưa khả dụng)** sẽ là thao tác riêng có xác nhận trước khi gửi dữ liệu. Backend và giao diện cho thao tác này chưa hoàn tất.
 
 **Nâng cấp từ V1.4.** Dừng server cũ và sao lưu thư mục `data/`. Chạy bản mới với cùng `data/history.db`, trình duyệt và cổng. Lần mở đầu tiên bổ sung trường dự án trong SQLite. Báo cáo, lịch và dữ liệu trình duyệt cũ thuộc **Chung**. Tạo dự án mới không tự chuyển hoặc xóa dữ liệu. Giữ lại thư mục `data/` khi thay mã nguồn bằng bản ZIP.
 
@@ -399,7 +409,7 @@ Dashboard chỉ tính chênh lệch khi hai lần thử ghi đủ và trùng c�
 
 Bản sao chỉ gồm **một dự án đang chọn** và dữ liệu trình duyệt của dự án đó tại địa chỉ/cổng hiện tại. Bookmark Trending dùng chung, lịch sử phân tích repo toàn cục, cache, API key và cấu hình AI không nằm trong tệp. Nội dung ghi chú, mục tiêu và hồ sơ do bạn nhập vẫn có trong JSON. Xuất, xem trước và khôi phục chạy trên máy, không gọi AI hoặc dịch vụ tìm kiếm. Tổng lịch theo dõi trên server sau khi nhập không được vượt quá 20; nếu vượt, thao tác dừng và giữ nguyên dữ liệu. Tệp JSON dự án khác với bản ZIP mã nguồn. Nếu cần giữ toàn bộ cơ sở dữ liệu, sao lưu riêng thư mục `data/`.
 
-V2.5 tiếp tục dùng định dạng JSON phiên bản 2 của V2.3 và đọc tệp định dạng 1 của V2.2. V2.2 không đọc được tệp định dạng 2. Cả lịch truy vấn và lịch release đều tạm dừng sau khi khôi phục. Danh sách **Cần đối chiếu** và bảng so sánh dùng dữ liệu đã lưu, giữ nguyên cấu trúc SQLite và định dạng sao lưu.
+V2.6 tiếp tục dùng định dạng JSON phiên bản 2 của V2.3 và đọc tệp định dạng 1 của V2.2. V2.2 không đọc được tệp định dạng 2. Cả lịch truy vấn và lịch release đều tạm dừng sau khi khôi phục. Danh sách **Cần đối chiếu**, bảng so sánh và gợi ý repo dùng dữ liệu đã lưu, giữ nguyên cấu trúc SQLite và định dạng sao lưu.
 
 ### Theo dõi truy vấn Discovery
 

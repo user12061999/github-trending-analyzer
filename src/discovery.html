@@ -210,6 +210,13 @@ body.discovering :is(#compareDock,#mainSubtitle,.header-top>div:last-child) {dis
 #discovery #dSuggestions .drow {margin:0;gap:8px}
 #discovery #dSuggestions .dplain {font-weight:600;padding:2px 0;text-align:left}
 #dSuggestions p {white-space:pre-wrap}
+#discovery #dRankAI {color:#b8d9ff;background:#132944;border-color:#2b5380;padding:6px 10px;font-size:13px}
+#dRankStatus:not(:empty) {margin-top:8px;color:#f3cd91;line-height:1.5}
+#dRecommendations .dadvice {margin:6px 0;color:#d3ede8}
+#dRecommendations .dadvice small {display:block}
+#dRecommendations .dalternative {border-left:2px solid #448580;padding-left:10px;margin:8px 0}
+#dRecommendations .dalternative small {display:block}
+#dRecommendations button {overflow-wrap:anywhere}
 #discovery #dRecall {color:#9ddfcd;border-color:#325a59;background:#102628}
 #dMoveTarget {max-width:60%;text-overflow:ellipsis}
 #dTrialEnvironment,#dRecallEnvironment {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
@@ -407,15 +414,18 @@ body.discovering :is(#compareDock,#mainSubtitle,.header-top>div:last-child) {dis
         <input hidden id="dKey" type="password" maxlength="256" placeholder="API key · không lưu" aria-label="API key Discovery" autocomplete="new-password">
         <label hidden id="dEnvLabel"><input type="checkbox" id="dEnv" autocomplete="off"> Dùng khóa môi trường <span id="dEnvName"></span></label>
       </div>
-      <small>Discovery dùng cấu hình riêng. Xác nhận trước mỗi lần tìm hoặc tạo báo cáo có dùng AI. Custom cần URL trong DISCOVERY_ALLOWED_BASES và khóa nhập riêng.</small>
+      <small>Discovery dùng cấu hình riêng. Xác nhận trước mỗi lần tìm, xếp hạng hoặc tạo báo cáo có dùng AI. Custom cần URL trong DISCOVERY_ALLOWED_BASES và khóa nhập riêng.</small>
     </details>
     </div>
     <small><b>Tìm trong dự án</b> chỉ đọc thư viện trên máy. <b>Tìm giải pháp</b> gửi từ khóa tới nguồn đã chọn. Khi bật AI, nhà cung cấp nhận mô tả, hồ sơ đang dùng và trích đoạn. Tránh nhập dữ liệu riêng tư.</small>
   </form>
   <div id="dStatus" role="status" aria-live="polite"></div>
   <section id="dSuggestions" aria-labelledby="dSuggestionTitle" hidden>
-    <div class="dheading"><h3 id="dSuggestionTitle">Gợi ý từ thư viện</h3><button id="dHideSuggestions" class="dplain">Ẩn gợi ý</button></div>
+    <div class="dheading"><h3 id="dSuggestionTitle">Gợi ý từ thư viện</h3>
+      <div class="drow"><button type="button" id="dRankAI" hidden>Xếp hạng bằng AI</button><button type="button" id="dHideSuggestions" class="dplain">Ẩn gợi ý</button></div>
+    </div>
     <small id="dReason" role="status"></small>
+    <p id="dRankStatus" role="status"></p>
     <div id="dRecommendations"></div>
   </section>
   <section id="dTracking" hidden>
@@ -630,7 +640,7 @@ document.addEventListener('DOMContentLoaded', () => {
     $('dEnvLabel').hidden=!defaults[p];$('dEnvName').textContent=p.toUpperCase()+'_API_KEY';
     $('dKey').hidden=off||$('dEnv').checked;
     $('dModel').textContent=off?'Cấu hình Discovery · AI tắt · 0 lượt gọi AI':
-      `AI Discovery · ${p} · ${$('dModelName').value} · ${$('dBase').value} · tối đa 2 lượt/tìm, 1 lượt/báo cáo`;
+      `AI Discovery · ${p} · ${$('dModelName').value} · ${$('dBase').value} · tối đa 2 lượt/tìm, 1 lượt/báo cáo, 1 lượt/xếp hạng`;
   }
   function resetAI(p){
     $('dProvider').value=p;$('dEnv').checked=false;$('dKey').value='';
@@ -640,14 +650,19 @@ document.addEventListener('DOMContentLoaded', () => {
   $('dProvider').onchange=()=>resetAI($('dProvider').value);
   $('dEnv').onchange=()=>{$('dKey').value='';updateAI()};
   $('dModelName').oninput=$('dBase').oninput=updateAI;
-  function discoveryAI(limit){
+  function discoveryAI(limit,disclosure=''){
     const p=$('dProvider').value;
-    if(p==='heuristic')return {ai_provider:p};
+    if(p==='heuristic'&&!disclosure)return {ai_provider:p};
     const model=$('dModelName').value.trim(),base=defaults[p]?.[1]||$('dBase').value.trim();
     const env=$('dEnv').checked,key=$('dKey').value.trim();
-    if(!base||!model||(!env&&!key))throw Error('Hãy nhập đủ model, URL và khóa hoặc chọn tắt AI.');
+    if(p==='heuristic'||!base||!model||(!env&&!key)){
+      $('dOptions').hidden=false;$('dOptionsButton').setAttribute('aria-expanded','true');$('dAI').open=true;
+      $(p==='heuristic'?'dProvider':!model?'dModelName':!base?'dBase':'dKey').focus();
+      throw Error(disclosure?'Chọn nhà cung cấp AI, nhập đủ cấu hình rồi bấm “Xếp hạng bằng AI” lần nữa.':'Hãy nhập đủ model, URL và khóa hoặc chọn tắt AI.');
+    }
     const source=env?$('dEnvName').textContent:'khóa nhập riêng';
-    if(!confirm(`Gửi dữ liệu tới ${p} · ${model}\n${base}\nDùng ${source} · tối đa ${limit} lượt AI, có thể tính phí. Tiếp tục?`))throw Error('Đã hủy. Chưa gửi yêu cầu.');
+    const notice=disclosure?disclosure+'\n\n':'';
+    if(!confirm(notice+`Gửi dữ liệu tới ${p} · ${model}\n${base}\nDùng ${source} · tối đa ${limit} lượt AI, có thể tính phí. Tiếp tục?`))throw Error('Đã hủy. Chưa gửi yêu cầu.');
     $('dKey').value='';
     return {ai_provider:p,ai_model:model,ai_confirmed:true,...(env?{ai_use_env:true}:{ai_api_key:key}),...(p==='custom'?{ai_base_url:base}:{})};
   }
@@ -1030,7 +1045,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
   let backup=null;
-  const projects=createDiscoveryProjects({$,request,load,save,status,measurementText:trialEditor.measurementText,
+  const projects=createDiscoveryProjects({$,request,load,save,status,discoveryAI,measurementText:trialEditor.measurementText,
     canSwitch(){
       if(backup?.busy){status('Đợi thao tác sao lưu hoặc khôi phục hoàn tất rồi đổi dự án.');return false}
       if($('dStore').disabled){status('Đợi thao tác báo cáo hoàn tất rồi đổi dự án.');return false}
@@ -1055,6 +1070,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if(target==='discovery')tracking.counts();
     },
     openNote(note,sid,attemptId){
+      if(sid!=='general'&&!note.sources?.some(source=>source.id===sid))return status('Nguồn không còn trong báo cáo. Hãy tìm lại trong dự án.');
       if(replaceDraft())return;
       lookupUrl='';$('dLookup').value='';go('reports');edit(note);chooseSource(sid);
       $('dTrialSource').focus();

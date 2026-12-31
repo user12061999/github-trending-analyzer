@@ -1,6 +1,8 @@
 """Recall project evidence and recorded trials without calling external services."""
 import json
+from collections import Counter, defaultdict
 
+from src.discovery_releases import repo_slug
 from src.discovery_terms import fold, keywords, matched_terms
 from src.discovery_workspace import database, field, get_project, project_id
 
@@ -114,9 +116,72 @@ def _warning(item, environment_requested):
 
 def _outcome_priority(item):
     # A verified failure stays a failure. Another environment is never certified.
+    if 'advice' in item:
+        if item['advice']['kind'] == 'recommended':
+            return 4
+        if item['outcome'] == 'success':
+            return 0
     if item['verified']:
         return {'success': 4, 'partial': 3, 'inconclusive': 1, 'failure': 1, 'untried': 0}[item['outcome']]
     return 0
+
+
+def _advice(key, item, observations, requested, newer_problems):
+    if not isinstance(key, str) or not key.startswith('github:'):
+        return None
+    try:
+        repo = repo_slug(key[7:])
+    except ValueError:
+        return None
+    # Count all recorded outcomes, even if their own notes didn't match the query.
+    scoped = [r for r in observations if not requested or r['environment_match'] == 'exact']
+    counts = Counter(r['outcome'] for r in scoped)
+    latest = max((r['attempt_id'] for r in scoped), default=0)
+    outcome = item['outcome']
+    if not observations:
+        kind, reason = 'untested', 'Dự án chưa có kết quả thử cho repo này.'
+    elif newer_problems:
+        problem = max(newer_problems, key=lambda r: r['attempt_id'])
+        label = 'thất bại' if problem['outcome'] == 'failure' else 'chỉ thành công một phần'
+        kind, reason = 'caution', f"Bản ghi mới hơn #{problem['attempt_id']} {label}. Hãy kiểm tra lại trước khi dùng."
+    elif outcome in ('failure', 'partial'):
+        label = 'thất bại' if outcome == 'failure' else 'chỉ thành công một phần'
+        kind, reason = 'caution', f"Lần thử #{item['attempt_id']} {label}. Hãy xem lại điều kiện thử."
+    elif item['environment_match'] == 'conflict':
+        kind, reason = 'caution', 'Môi trường của bản ghi khác với lựa chọn của bạn.'
+    elif requested and item['environment_match'] != 'exact':
+        kind, reason = 'review', 'Bản ghi thiếu thông tin để xác nhận các trường môi trường bạn chọn.'
+    elif outcome == 'untried':
+        kind, reason = 'review', 'Mục khớp câu hỏi chưa có kết quả. Hãy xem các lần thử khác của repo.'
+    elif item['attempt_id'] != latest:
+        kind, reason = 'review', f'Đã có bản ghi mới hơn #{latest}. Hãy đối chiếu với lần thử đang xem.'
+    elif outcome == 'inconclusive':
+        kind, reason = 'review', 'Lần thử này chưa có kết luận.'
+    elif not item['verified']:
+        kind, reason = 'review', 'Kết quả thành công này chưa được đánh dấu đã kiểm chứng.'
+    else:
+        kind = 'recommended'
+        scope = 'khớp các trường môi trường đã chọn' if requested else 'của repo trong dự án'
+        reason = f"Lần thử gần nhất {scope} (#{latest}) đã thành công và được kiểm chứng."
+        if counts['failure']:
+            reason += ' Repo từng có lần thử thất bại.'
+    return dict(repo=repo, kind=kind, reason=reason, successes=counts['success'], failures=counts['failure'],
+                partial=counts['partial'], total=len(scoped))
+
+
+def _alternative(item, hits, ranked, requested):
+    # Only offer a different, verified repo supported by the same question.
+    for _, other, terms in ranked:
+        if other.get('advice', {}).get('kind') != 'recommended':
+            continue
+        if not requested and _environment_match(other['environment'], item['environment'])[0] == 'conflict':
+            continue
+        shared = [word for word in hits if word in terms]
+        if shared:
+            item['advice']['alternative'] = dict(note_id=other['note_id'], sid=other['sid'],
+                attempt_id=other['attempt_id'], repo=other['advice']['repo'],
+                reason='Cùng khớp “' + ', '.join(shared[:3]) + '” và có lần thử thành công đã kiểm chứng.')
+            return
 
 
 def recommend(data):
@@ -126,7 +191,8 @@ def recommend(data):
     use_profile = data.get('use_profile', True)
     if type(use_profile) is not bool:
         raise ValueError('Tùy chọn hồ sơ không hợp lệ.')
-    ranked, newest, failures = {}, {}, {}
+    requested = any(selected.values())
+    chosen, observations = {}, defaultdict(list)
     with database() as db:
         db.execute('BEGIN')
         context = get_project(db, project)
@@ -139,9 +205,11 @@ def recommend(data):
         playworks = 'playworks' in terms or 'luna' in terms and 'unity' in terms
         history = _history(db, project)
         for key, content, item in _candidates(db, project, history):
-            newest[key] = max(newest.get(key, 0), item['attempt_id'])
-            if item['outcome'] == 'failure' and item['attempt_id']:
-                failures.setdefault(key, []).append(item)
+            match, env_score, env_fields = _environment_match(item['environment'], selected)
+            item['environment_match'] = match
+            observed = item['outcome'] != 'untried'
+            if observed:
+                observations[key].append(item)
             matches = set(matched_terms(content, terms, playworks))
             # Translate short Vietnamese phrases in the user's own notes too.
             matches.update(keywords(_trial_text(item)))
@@ -154,28 +222,25 @@ def recommend(data):
             item['reason'] = ('Khớp câu hỏi · ' if query else 'Khớp dự án · ') + ', '.join(hits[:5])
             if extra:
                 item['reason'] += ' · Khớp thêm với dự án · ' + ', '.join(extra[:3])
-            match, env_score, env_fields = _environment_match(item['environment'], selected)
-            item['environment_match'] = match
-            item['warning'] = _warning(item, any(selected.values()))
+            item['warning'] = _warning(item, requested)
             if match == 'exact':
                 item['reason'] += ' · Các trường môi trường bạn chọn trùng thông tin đã lưu'
             # For the same source, a later failure must remain visible even if
             # an earlier attempt succeeded. Blank duplicates have no attempt.
-            selection = (len(hits), env_score, env_fields, bool(item['attempt_id']), item['attempt_id'],
+            selection = (len(hits), env_score, env_fields, observed, item['attempt_id'],
                          item['verified'], bool(item['notes']), len(extra), item['updated'], item['note_id'])
-            # Across sources, verified success can be preferred once question
-            # relevance and explicitly selected environment evidence align.
-            ranking = (len(hits), env_score, env_fields, _outcome_priority(item), item['verified'],
-                       bool(item['notes']), len(extra), item['attempt_id'], item['updated'], item['note_id'])
-            if key not in ranked or selection > ranked[key][0]:
+            if key not in chosen or selection > chosen[key][0]:
                 item['notes'] = _snippet(item['notes'])
-                ranked[key] = selection, ranking, item
-    for key, (_, _, item) in ranked.items():
-        if item['attempt_id'] and item['attempt_id'] < newest[key]:
-            newer_failures = [attempt for attempt in failures.get(key, [])
-                              if attempt['attempt_id'] > item['attempt_id']
-                              and _environment_match(attempt['environment'], selected)[0] != 'conflict'
-                              and _environment_match(attempt['environment'], item['environment'])[0] != 'conflict']
+                chosen[key] = selection, item, hits, len(extra)
+    ranked = []
+    for key, (selection, item, hits, extra_count) in chosen.items():
+        records = observations[key]
+        newer = [r for r in records if r['attempt_id'] > item['attempt_id']]
+        problems = [r for r in newer if r['outcome'] in ('failure', 'partial')
+                    and r['environment_match'] != 'conflict'
+                    and _environment_match(r['environment'], item['environment'])[0] != 'conflict']
+        if item['attempt_id'] and newer:
+            newer_failures = [r for r in problems if r['outcome'] == 'failure']
             if newer_failures:
                 latest = max(newer_failures, key=lambda attempt: attempt['attempt_id'])
                 details = ([('Phiên bản ' + latest['version'])] if latest['version'] else [])
@@ -185,5 +250,16 @@ def recommend(data):
             else:
                 message = 'Có lần ghi nhận mới hơn trong dự án. Hãy đối chiếu môi trường và lịch sử.'
             item['warning'] = (item['warning'] + ' ' + message).strip()
-    best = sorted(ranked.values(), key=lambda value: value[1], reverse=True)
-    return dict(items=[item for _, _, item in best[:5]], total=len(best))
+        advice = _advice(key, item, records, requested, problems)
+        if advice:
+            item['advice'] = advice
+        # Compare outcomes only after relevance and environment have been considered.
+        ranking = (*selection[:3], _outcome_priority(item), item['verified'], bool(item['notes']),
+                   extra_count, item['attempt_id'], item['updated'], item['note_id'])
+        ranked.append((ranking, item, hits))
+    ranked.sort(key=lambda value: value[0], reverse=True)
+    if query:
+        for _, item, hits in ranked[:5]:
+            if item.get('advice', {}).get('kind') == 'caution':
+                _alternative(item, hits, ranked, requested)
+    return dict(items=[item for _, item, _ in ranked[:5]], total=len(ranked))
